@@ -1,0 +1,3 @@
+[build]
+# Limit concurrent compiler processes after a rustc crash during the UI build.
+jobs = 2

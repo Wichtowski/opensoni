@@ -1,0 +1,14 @@
+[package]
+name = "opensoni-proto"
+description = "Pure-Rust codec for the Bluetooth protocol used by Sony headphones. No I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

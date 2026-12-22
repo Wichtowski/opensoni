@@ -1,0 +1,31 @@
+[package]
+name = "opensoni-cli"
+description = "Command-line control for Sony headphones."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "opensoni"
+path = "src/main.rs"
+
+[features]
+default = ["bluez"]
+bluez = ["opensoni-transport/bluez"]
+
+[dependencies]
+opensoni-proto.workspace = true
+opensoni-transport.workspace = true
+opensoni-core.workspace = true
+opensoni-audio.workspace = true
+opensoni-ipc.workspace = true
+serde_json = "1"
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+[toolchain]
+# GPUI tracks the latest stable Rust release.
+channel = "stable"
+components = ["rustfmt", "clippy"]

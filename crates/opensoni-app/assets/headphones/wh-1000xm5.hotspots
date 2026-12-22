@@ -1,0 +1,5 @@
+# Written by tools/render/render.py; name x y from the top left, 0-1.
+touch_panel 0.0824 0.7854
+microphone 0.4275 0.7996
+wear_sensor 0.6943 0.7174
+battery 0.3869 0.9414

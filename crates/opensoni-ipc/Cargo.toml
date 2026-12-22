@@ -1,0 +1,25 @@
+[package]
+name = "opensoni-ipc"
+description = "The app's local socket API: versioned JSON lines, the status schema, client and server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+opensoni-proto.workspace = true
+opensoni-core.workspace = true
+opensoni-transport.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+
+[lints]
+workspace = true

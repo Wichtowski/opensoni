@@ -1,0 +1,9 @@
+target/
+*.log
+.DS_Store
+.idea/
+.vscode/
+# Protocol captures can contain your device address: keep them out of git
+captures/
+# The UI design export stays local
+*-project.zip

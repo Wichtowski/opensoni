@@ -1,0 +1,20 @@
+[package]
+name = "opensoni-core"
+description = "Device sessions and state for OpenSoni. No UI code, no OS code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+opensoni-proto.workspace = true
+opensoni-transport.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util"] }
+
+[lints]
+workspace = true

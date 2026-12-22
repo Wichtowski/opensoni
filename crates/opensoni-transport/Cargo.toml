@@ -1,0 +1,28 @@
+[package]
+name = "opensoni-transport"
+description = "Byte transports to Sony headphones: one RFCOMM backend per OS, plus a fake device for tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["bluez"]
+# Linux backend through BlueZ (needs libdbus at build time).
+bluez = ["dep:bluer", "dep:futures-util"]
+
+[dependencies]
+opensoni-proto.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17", features = ["bluetoothd", "rfcomm"], optional = true }
+futures-util = { version = "0.3", optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true
