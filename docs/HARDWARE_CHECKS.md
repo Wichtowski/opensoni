@@ -56,6 +56,7 @@ Start it with `target/debug/opensoni-app`.
 - [ ] About → Keep running in system tray, close the window: the tray icon stays and its menu switches the noise mode.
 - [ ] About → Keyboard shortcuts → Set shortcut: the KDE dialog lists six actions. Give one a key and try it.
 - [ ] About → Low battery warning: pick 30% when the battery is at or below 30%. One notification appears, not several.
+- [ ] About → App profiles: turn it on, switch to another app for a second, come back and add it with Ambient. Switching to that app changes the mode after about a second; switching to a third app brings your own mode back.
 - [ ] Turn the headphones off and on: the app reconnects by itself.
 
 ## 4. What do the headphones report?

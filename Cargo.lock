@@ -3834,7 +3834,10 @@ dependencies = [
  "opensoni-ipc",
  "opensoni-proto",
  "opensoni-transport",
+ "serde",
+ "serde_json",
  "tokio",
+ "zbus 6.7.0",
 ]
 
 [[package]]

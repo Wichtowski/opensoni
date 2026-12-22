@@ -7,12 +7,18 @@ mod assets;
 mod behaviour;
 mod bluetooth;
 mod credits;
+#[cfg(target_os = "linux")]
+mod focus;
 mod layout;
 #[cfg(target_os = "linux")]
 mod low_battery;
 mod panel;
 mod picture;
 mod prefs;
+#[cfg(target_os = "linux")]
+mod profiles;
+#[cfg(target_os = "linux")]
+mod profiles_page;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 mod sound;
@@ -63,6 +69,20 @@ fn main() {
                 if shortcuts::previously_requested() {
                     panel.update(cx, |panel, cx| panel.start_shortcuts(false, cx));
                 }
+                panel.update(cx, Panel::start_profiles);
+                // Take the script that reports the active app out of KWin again.
+                cx.on_app_quit({
+                    let panel = panel.clone();
+                    move |cx| {
+                        let watch = panel.update(cx, |panel, _| panel.profiles.stop_watching());
+                        async move {
+                            if let Some(watch) = watch {
+                                watch.stop().await;
+                            }
+                        }
+                    }
+                })
+                .detach();
                 // A second launch asks this app to show its window instead.
                 if let Some(mut shows) = shows {
                     let panel = panel.downgrade();

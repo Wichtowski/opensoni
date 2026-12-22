@@ -52,6 +52,9 @@ pub enum Section {
     About,
     /// Credits and licences, opened from About; not in the navigation.
     Credits,
+    /// Per-app profiles, opened from About; not in the navigation.
+    #[cfg(target_os = "linux")]
+    Profiles,
 }
 
 impl Section {
@@ -71,6 +74,8 @@ impl Section {
             Section::Devices => "Devices",
             Section::About => "About",
             Section::Credits => "Credits",
+            #[cfg(target_os = "linux")]
+            Section::Profiles => "App profiles",
         }
     }
 
@@ -82,6 +87,8 @@ impl Section {
             Section::Devices => "What the headphones are connected to.",
             Section::About => "Your headphones and this app.",
             Section::Credits => "The work OpenSoni builds on, and its licences.",
+            #[cfg(target_os = "linux")]
+            Section::Profiles => "Different settings while a certain app is in front.",
         }
     }
 
@@ -92,6 +99,8 @@ impl Section {
             Section::Behaviour => Icon::Behaviour,
             Section::Devices => Icon::Devices,
             Section::About | Section::Credits => Icon::About,
+            #[cfg(target_os = "linux")]
+            Section::Profiles => Icon::Window,
         }
     }
 
@@ -99,6 +108,8 @@ impl Section {
     pub fn nav(self) -> Section {
         match self {
             Section::Credits => Section::About,
+            #[cfg(target_os = "linux")]
+            Section::Profiles => Section::About,
             other => other,
         }
     }
@@ -110,7 +121,9 @@ impl Section {
             .position(|section| *section == self.nav())
             .map_or(0, |index| index + 1);
         match self {
-            Section::Credits => format!("{number:02} — About · Credits"),
+            page if page != page.nav() => {
+                format!("{number:02} — {} · {}", page.nav().title(), page.title())
+            }
             _ => format!("{number:02} — {}", self.title()),
         }
     }
@@ -150,6 +163,8 @@ mod tests {
         assert_eq!(Section::Credits.eyebrow(), "05 — About · Credits");
         assert_eq!(Section::Credits.nav(), Section::About);
         assert!(!Section::ALL.contains(&Section::Credits));
+        #[cfg(target_os = "linux")]
+        assert_eq!(Section::Profiles.eyebrow(), "05 — About · App profiles");
         assert_eq!(Section::Noise.in_split(), Section::Sound);
         assert_eq!(Section::Devices.in_split(), Section::Devices);
     }

@@ -36,6 +36,8 @@ pub struct Panel {
     shortcut: ShortcutSettings,
     #[cfg(target_os = "linux")]
     low_battery: crate::low_battery::Watcher,
+    #[cfg(target_os = "linux")]
+    pub(crate) profiles: crate::profiles_page::ProfilesUi,
     /// The window title last set, which shows the battery.
     title: String,
     /// Which headphones picture to show.
@@ -99,6 +101,8 @@ impl Panel {
             shortcut: ShortcutSettings::default(),
             #[cfg(target_os = "linux")]
             low_battery: crate::low_battery::Watcher::new(crate::low_battery::saved()),
+            #[cfg(target_os = "linux")]
+            profiles: Default::default(),
             title: String::new(),
             finish: crate::picture::Finish::saved(),
             page_width: 720.0,
@@ -213,6 +217,8 @@ impl Panel {
                 self.message = Some(message);
             }
             Event::Connecting(device) => {
+                #[cfg(target_os = "linux")]
+                self.profiles.engine.connecting(&device.address);
                 self.queued = None;
                 self.device = Some(device);
                 self.snapshot = None;
@@ -245,6 +251,7 @@ impl Panel {
                 tray.update(tray::Status::from_state(self.snapshot.as_ref()));
             }
             self.check_battery(cx);
+            self.run_profiles(cx);
         }
     }
 
@@ -454,29 +461,24 @@ impl Panel {
             rows.push(self.tray_row(cx));
             rows.push(self.shortcut_row(cx));
             rows.push(self.low_battery_row(cx));
+            rows.push(self.page_row(
+                "app-profiles",
+                "App profiles",
+                "Different settings while a certain app is in front",
+                Section::Profiles,
+                cx,
+            ));
         }
         #[cfg(not(target_os = "linux"))]
         let _ = cx;
         rows.push(self.finish_row(cx));
-        rows.push(
-            theme::row(
-                "Credits & licences",
-                Some("Protocol research, the headphone model and libraries".into()),
-                theme::icon(crate::assets::Icon::Chevron, 18.0, rgb(theme::MUTED)),
-            )
-            .id("credits")
-            .cursor_pointer()
-            .on_click(cx.listener(|panel, _, window, cx| {
-                // The compact and dashboard layouts have no pages, so open the full window.
-                if panel.page_width > 0.0 {
-                    panel.section = Section::Credits;
-                    cx.notify();
-                } else {
-                    panel.resize_to(crate::layout::FULL_SIZE, Some(Section::Credits), window, cx);
-                }
-            }))
-            .into_any_element(),
-        );
+        rows.push(self.page_row(
+            "credits",
+            "Credits & licences",
+            "Protocol research, the headphone models and libraries",
+            Section::Credits,
+            cx,
+        ));
         rows.push(
             theme::row(
                 "OpenSoni",
@@ -486,6 +488,34 @@ impl Panel {
             .into_any_element(),
         );
         rows
+    }
+
+    /// A row that opens a page outside the navigation.
+    fn page_row(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        subtitle: &'static str,
+        section: Section,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        theme::row(
+            title,
+            Some(subtitle.into()),
+            theme::icon(crate::assets::Icon::Chevron, 18.0, rgb(theme::MUTED)),
+        )
+        .id(id)
+        .cursor_pointer()
+        .on_click(cx.listener(move |panel, _, window, cx| {
+            // The compact and dashboard layouts have no pages, so open the full window.
+            if panel.page_width > 0.0 {
+                panel.section = section;
+                cx.notify();
+            } else {
+                panel.resize_to(crate::layout::FULL_SIZE, Some(section), window, cx);
+            }
+        }))
+        .into_any_element()
     }
 
     #[cfg(target_os = "linux")]

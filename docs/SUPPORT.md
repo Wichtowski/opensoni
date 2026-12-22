@@ -71,6 +71,7 @@ The UI and CLI show a control only when the connected headphones list the matchi
 | `opensoni status [--json] [--watch]`, status schema 1, with and without headphones | tested on fake |
 | Battery in the window title | tested on fake (demo app) |
 | Low battery notification at 10, 20 or 30% (once per drop, rearms after charging or +5%) | implemented; logic tested |
+| Per-app profiles (noise control and EQ preset by active app, with the user's settings restored), KDE Plasma only | tested on fake (demo app with KWin 6.8) |
 | Global shortcuts (XDG portal): cycle, each noise mode, next EQ preset, Speak-to-Chat | implemented |
 | Ambient level slider, written live while dragging; changes made during a write are queued, newest wins, and the panel doesn't dim | implemented |
 | Equaliser as vertical sliders (drag or click; written on release) | implemented |

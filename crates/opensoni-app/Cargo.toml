@@ -26,9 +26,16 @@ gpui_platform = { workspace = true, features = ["wayland", "x11"] }
 ksni = { version = "0.3.9", features = ["blocking"] }
 notify-rust = "4.19"
 opensoni-transport = { workspace = true, features = ["bluez"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The version ashpd already uses.
+zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 gpui_platform = { workspace = true, features = ["font-kit"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util"] }
 
 [lints]
 workspace = true

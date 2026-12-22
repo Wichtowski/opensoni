@@ -30,7 +30,7 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Battery in title | tested on fake (demo app) | `WH-1000XM5 · 42% — OpenSoni`. |
 | Low-battery notification | implemented, logic tested | `org.freedesktop.Notifications` through `notify-rust`. Off, 10, 20 or 30%, saved in `~/.config/opensoni/low-battery`. |
 | Global hotkeys | implemented | Six portal shortcuts; only the original cycle suggests keys. Not yet tried against the KDE portal. |
-| Per-app profiles | not started | |
+| Per-app profiles | tested on fake; tried live with KWin 6.8 and the demo device | KDE Plasma only so far. See [Per-app profiles](#per-app-profiles). |
 | Call profile | not started | |
 | Gesture actions | not started | Quick Access investigation needs the headphones. |
 | Speak-to-Chat event | not started | Depends on whether the XM5 reports triggering (Phase 3 finding pending). |
@@ -47,6 +47,15 @@ Only one process can own the headset's control channel, because the Bluetooth pr
 - **The CLI connects itself when the app isn't running.** It opens its own short session, as it does today, so scripts work without the app. Status bars that poll often should use `status --json --watch`, which subscribes to the app's updates instead of reconnecting every time.
 - **Foreground app detection, desktop by desktop.** KWin scripting over D-Bus on KDE Plasma, `wlr-foreign-toplevel` on wlroots compositors, and X11 `_NET_ACTIVE_WINDOW` under X11. Elsewhere (for example GNOME without an extension), per-app profiles show as unavailable rather than half-working.
 - **Hotkeys** stay on the XDG GlobalShortcuts portal, which the noise-cycle shortcut already uses.
+
+## Per-app profiles
+
+About → App profiles. Off by default. A profile belongs to one desktop app ID and can set noise control, an EQ preset, or both. Saved in `~/.config/opensoni/app-profiles.json`.
+
+- **Finding the active app.** A KWin script reports the active window's desktop ID (never its title) over the session bus. The app only accepts reports from KWin itself, loads the script when profiles are on and unloads it when they're turned off or the app quits. wlroots and X11 aren't done yet; there the page says profiles need KDE Plasma.
+- **When an app counts.** It has to stay in front for one second. Dialogs, menus, panels and OpenSoni's own window don't end a profile; the bare desktop does.
+- **Restoring.** Before a profile changes a setting, the app remembers the user's value. Moving straight between two profiles keeps that first value. When the profile ends, only settings that still have the profile's value go back, so anything changed by hand in the meantime stays.
+- **Limits.** The remembered values live in memory: quitting OpenSoni while a profile is on leaves the headphones on the profile's settings. If the app closes and OpenSoni is the next window in front, the profile stays on until another app is.
 
 ## Gesture actions
 

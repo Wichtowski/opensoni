@@ -391,6 +391,8 @@ impl Panel {
                     page.extend(theme::row_card(rows).map(IntoElement::into_any_element));
                 }
             }
+            #[cfg(target_os = "linux")]
+            Section::Profiles => page.extend(self.profiles_page(cx)),
             Section::Credits => {
                 page.extend(
                     theme::row_card(crate::credits::rows()).map(IntoElement::into_any_element),
