@@ -60,6 +60,12 @@ pub struct DeviceStatus {
     pub general: Vec<General>,
     pub voice_guidance: Option<bool>,
     pub paired_devices: Option<PairedDevices>,
+    /// Whether the headphones are on your head. `None` until they report a change,
+    /// which they only do while the app asks for it (see "Pause when taken off").
+    pub worn: Option<bool>,
+    /// Loudness of playback in dB at the last reading. `None` while nothing plays,
+    /// or when the app isn't reading it.
+    pub sound_pressure: Option<u8>,
     /// A question the headphones wait on, such as after a priority change.
     pub alert: Option<String>,
 }
@@ -171,6 +177,9 @@ pub struct SpeakToChat {
     pub enabled: bool,
     pub sensitivity: Option<Sensitivity>,
     pub timeout: Option<Timeout>,
+    /// The headphones heard you talk and are holding playback. `None` until they
+    /// mention it.
+    pub active: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +363,7 @@ impl DeviceStatus {
                 enabled: stc.enabled,
                 sensitivity: stc.sensitivity.map(Sensitivity::from),
                 timeout: stc.timeout.map(Timeout::from),
+                active: state.speak_to_chat_active,
             }),
             auto_pause: state.auto_pause(),
             auto_power_off: state.auto_power_off().map(|auto_off| AutoPowerOff {
@@ -381,6 +391,8 @@ impl DeviceStatus {
             paired_devices: state
                 .paired_devices()
                 .map(|(paired, connected)| PairedDevices { paired, connected }),
+            worn: state.worn,
+            sound_pressure: state.sound_pressure,
             alert: state.alert.map(|alert| alert_text(alert.message)),
         }
     }

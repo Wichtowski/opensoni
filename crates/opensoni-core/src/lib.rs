@@ -1,6 +1,7 @@
 //! Device sessions and typed state for Sony headphones.
 
 mod behaviour;
+mod events;
 mod session;
 mod sound;
 
@@ -41,6 +42,8 @@ pub enum CoreError {
     InvalidValue(String),
     #[error("the headphones aren't waiting for an answer")]
     NoAlert,
+    #[error("these headphones don't offer {0}")]
+    NotOffered(&'static str),
     #[error(transparent)]
     Command(#[from] command::CommandError),
     #[error(transparent)]
@@ -71,6 +74,14 @@ pub struct DeviceState {
     pub batteries: BatteryState,
     pub battery_percent: Option<u8>,
     pub settings: HashMap<Setting, SettingReport>,
+    /// Whether the headphones are on your head. `None` until their log says so,
+    /// which needs [`Device::watch_log`].
+    pub worn: Option<bool>,
+    /// Whether Speak-to-Chat is holding playback right now. `None` until the
+    /// headphones mention it.
+    pub speak_to_chat_active: Option<bool>,
+    /// The last reading of [`Device::read_sound_pressure`], in dB.
+    pub sound_pressure: Option<u8>,
     pub unavailable: Vec<Query>,
     /// The latest fixed-message alert, until it is answered.
     pub alert: Option<opensoni_proto::sound::Alert>,
@@ -105,6 +116,7 @@ impl DeviceState {
                 self.batteries.right = Some(right);
             }
             Report::Battery(BatteryReport::Case(battery)) => self.batteries.case = Some(battery),
+            Report::SoundPressure(level) => self.sound_pressure = level,
             Report::Setting(report) => {
                 if let Query::Setting(setting) = query {
                     self.settings.insert(setting, report);
@@ -116,6 +128,7 @@ impl DeviceState {
 
     fn apply_frame(&mut self, version: ProtocolVersion, frame: &Frame) {
         self.apply_alert(version, frame);
+        self.apply_event(version, frame);
         let discovery = [
             Query::Protocol,
             Query::Model,
@@ -137,11 +150,16 @@ impl DeviceState {
             .settings(version)
             .into_iter()
             .map(Query::Setting);
+        let sound_pressure = self
+            .capabilities
+            .sound_pressure(version)
+            .map(Query::SoundPressure);
         for query in discovery
             .into_iter()
             .chain(noise)
             .chain(batteries)
             .chain(settings)
+            .chain(sound_pressure)
         {
             if let Some(report) = query.decode(version, frame) {
                 self.apply(query, report);
