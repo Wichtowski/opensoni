@@ -193,6 +193,7 @@ impl Player {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::io::Read;
     use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -497,10 +498,14 @@ pub(crate) mod tests {
         let program = dir.0.join("mpris-proxy");
         std::os::unix::fs::symlink("/bin/sh", &program).unwrap();
         let mut proxy = Command::new(program)
-            .args(["-c", "read line"])
+            .args(["-c", "echo; read line"])
             .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        // It only gets its name a moment after it was started.
+        let mut output = proxy.stdout.take().unwrap();
+        output.read_exact(&mut [0]).unwrap();
         let noticed = has_rival();
         proxy.kill().unwrap();
         proxy.wait().unwrap();

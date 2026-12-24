@@ -59,9 +59,8 @@ impl PrivateBus {
 
     /// `limit` is how long a call may take on this connection.
     pub async fn connect_with_timeout(&self, limit: Duration) -> zbus::Connection {
-        let connecting = zbus::connection::Builder::address(self.address.as_str())
-            .method_timeout(limit)
-            .build();
+        let address = zbus::connection::Builder::address(self.address.as_str());
+        let connecting = crate::bus::build(address, limit);
         tokio::time::timeout(Duration::from_secs(5), connecting)
             .await
             .expect("the private bus doesn't answer")
