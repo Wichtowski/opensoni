@@ -143,11 +143,6 @@ async fn watch_focus(
     focus: foreground::Sender,
     view: &watch::Sender<View>,
 ) {
-    let problem = |problem| view.send_modify(|view| view.focus_problem = problem);
-    // Looked up before anyone turns profiles on, to say so if they can't work here.
-    if let Err(reason) = find_source().await {
-        problem(Some(reason));
-    }
     let watcher = async || {
         let reason = match find_source().await {
             Ok(source) => source.follow(&focus).await,
@@ -159,8 +154,9 @@ async fn watch_focus(
     supervise(
         config,
         |config| config.app_profiles.enabled,
+        async || find_source().await.map(drop),
         watcher,
-        problem,
+        |problem| view.send_modify(|view| view.focus_problem = problem),
     )
     .await;
 }
@@ -187,6 +183,7 @@ async fn watch_sound(
     supervise(
         config,
         |config| config.call_profile.enabled,
+        async || Ok(()),
         watcher,
         |problem| view.send_modify(|view| view.sound_problem = problem),
     )
@@ -200,13 +197,23 @@ async fn find_source() -> Result<Source, String> {
 }
 
 /// Runs a desktop watcher while a feature needs it, and again a while after it
-/// failed. `problem` gets the reason, or `None` once the watcher works.
+/// failed. `problem` gets the reason, or `None` once the watcher works. While
+/// nobody needs it, that is whatever `check` says stands in the way.
 async fn supervise(
     mut config: watch::Receiver<Config>,
     needed: impl Fn(&Config) -> bool,
+    check: impl AsyncFn() -> Result<(), String>,
     watcher: impl AsyncFn() -> String,
     problem: impl Fn(Option<String>),
 ) {
+    let keep_checking = async || {
+        while let Err(reason) = check().await {
+            problem(Some(reason));
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
+        problem(None);
+        std::future::pending().await
+    };
     let keep_running = async || {
         loop {
             let work = watcher();
@@ -222,7 +229,16 @@ async fn supervise(
             tokio::time::sleep(RETRY_DELAY).await;
         }
     };
-    while config.wait_for(&needed).await.is_ok() {
+    loop {
+        tokio::select! {
+            biased;
+            wanted = config.wait_for(&needed) => {
+                if wanted.is_err() {
+                    break;
+                }
+            }
+            () = keep_checking() => {}
+        }
         tokio::select! {
             () = keep_running() => {}
             _ = config.wait_for(|config| !needed(config)) => {}

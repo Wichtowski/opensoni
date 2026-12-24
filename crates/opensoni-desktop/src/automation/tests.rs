@@ -315,25 +315,26 @@ async fn a_watcher_runs_only_while_a_feature_needs_it() {
     };
     let problem = |problem: Option<String>| {
         log.borrow_mut()
-            .push(problem.unwrap_or_else(|| "works".into()));
+            .push(problem.unwrap_or_else(|| "no problem".into()));
     };
     let script = async {
         wait(100).await;
-        assert!(log.borrow().is_empty(), "{log:?}");
+        assert_eq!(log.take(), ["no problem"]);
         config.send_modify(|config| config.app_profiles.enabled = true);
         wait(61).await;
-        assert_eq!(log.take(), ["started", "works", "stopped", "it broke"]);
+        assert_eq!(log.take(), ["started", "no problem", "stopped", "it broke"]);
         // It gets another chance, but not right away.
         wait(20).await;
         assert!(log.borrow().is_empty(), "{log:?}");
         wait(15).await;
-        assert_eq!(log.take(), ["started", "works"]);
+        assert_eq!(log.take(), ["started", "no problem"]);
         config.send_modify(|config| config.app_profiles.enabled = false);
         wait(200).await;
-        assert_eq!(log.take(), ["stopped"]);
+        assert_eq!(log.take(), ["stopped", "no problem"]);
     };
+    let needed = |config: &Config| config.app_profiles.enabled;
     tokio::select! {
-        () = supervise(updates, |config| config.app_profiles.enabled, watcher, problem) => {
+        () = supervise(updates, needed, async || Ok(()), watcher, problem) => {
             panic!("the supervisor ended");
         }
         () = script => {}
@@ -350,7 +351,7 @@ async fn a_watcher_that_never_works_keeps_its_reason() {
     let problems = RefCell::new(Vec::new());
     let watcher = async || "no such thing here".to_owned();
     tokio::select! {
-        () = supervise(updates, |_| true, watcher, |problem| problems.borrow_mut().push(problem)) => {
+        () = supervise(updates, |_| true, async || Ok(()), watcher, |problem| problems.borrow_mut().push(problem)) => {
             panic!("the supervisor ended");
         }
         () = wait(70) => {}
@@ -358,6 +359,34 @@ async fn a_watcher_that_never_works_keeps_its_reason() {
     let problems = problems.take();
     assert_eq!(problems.len(), 3, "{problems:?}");
     assert!(problems.iter().all(Option::is_some), "{problems:?}");
+}
+
+/// A switch with a problem can't be turned on. So while a feature is off, only
+/// what stands in its way now counts, not how it failed the last time.
+#[tokio::test(start_paused = true)]
+async fn a_feature_that_failed_can_be_turned_on_again() {
+    let (config, updates) = watch::channel(Config::default());
+    let shown = RefCell::new(None);
+    let possible = RefCell::new(Err("no such desktop".to_owned()));
+    let watcher = async || "it broke".to_owned();
+    let script = async {
+        wait(1).await;
+        assert_eq!(shown.borrow().as_deref(), Some("no such desktop"));
+        *possible.borrow_mut() = Ok(());
+        config.send_modify(|config| config.app_profiles.enabled = true);
+        wait(1).await;
+        assert_eq!(shown.borrow().as_deref(), Some("it broke"));
+        config.send_modify(|config| config.app_profiles.enabled = false);
+        wait(1).await;
+        assert_eq!(*shown.borrow(), None);
+    };
+    let needed = |config: &Config| config.app_profiles.enabled;
+    let check = async || possible.borrow().clone();
+    let problem = |problem| drop(shown.replace(problem));
+    tokio::select! {
+        () = supervise(updates, needed, check, watcher, problem) => panic!("the supervisor ended"),
+        () = script => {}
+    }
 }
 
 #[test]
