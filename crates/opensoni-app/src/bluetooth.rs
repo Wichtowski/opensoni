@@ -90,17 +90,19 @@ impl Outbox {
     /// Quitting closes the panel before automation has put the headphones back,
     /// so a panel that is gone doesn't end the device thread.
     fn send(&self, event: Event) {
-        match &event {
-            Event::Waiting(message) => {
-                self.status.send_replace(Status::searching(message.clone()));
-            }
-            Event::Connecting(info) => {
-                self.status.send_replace(Status::connecting(info));
-            }
-            Event::Connected(info, state) => {
-                self.status.send_replace(Status::connected(info, state));
-            }
-            Event::CommandFinished(_) => {}
+        let status = match &event {
+            Event::Waiting(message) => Some(Status::searching(message.clone())),
+            Event::Connecting(info) => Some(Status::connecting(info)),
+            Event::Connected(info, state) => Some(Status::connected(info, state)),
+            Event::CommandFinished(_) => None,
+        };
+        if let Some(latest) = status {
+            // Whoever watches only wants to hear about changes.
+            self.status.send_if_modified(|status| {
+                let changed = *status != latest;
+                *status = latest;
+                changed
+            });
         }
         let _ = self.events.send(event);
     }
@@ -354,5 +356,23 @@ mod tests {
         assert_eq!(answer, Ok(Ok(Outcome::Confirmed)));
         let device = current.borrow().device.clone().unwrap();
         assert_eq!(device.equalizer.unwrap().preset.id, SPEECH);
+    }
+
+    /// The search says the same every two seconds, but scripts that watch the status
+    /// were promised a line per change.
+    #[test]
+    fn the_same_status_again_is_no_news() {
+        let (events, _panel) = mpsc::unbounded_channel();
+        let (status, mut current) = watch::channel(Status::searching(""));
+        let outbox = Outbox { events, status };
+        let mut changes = |message: &str| {
+            outbox.send(Event::Waiting(message.into()));
+            let changed = current.has_changed().unwrap();
+            current.mark_unchanged();
+            changed
+        };
+        assert!(changes("Connect your headphones"));
+        assert!(!changes("Connect your headphones"));
+        assert!(changes("Bluetooth is off"));
     }
 }
