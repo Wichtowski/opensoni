@@ -53,6 +53,20 @@ The first app build compiles GPUI and takes a few minutes.
 
 If nothing happens, run with `-vvv` and check `journalctl -u bluetooth` for profile errors.
 
+## 5. Tools for the desktop features (Linux)
+
+Some features use tools that come with PipeWire. Many desktops have them already, and the app tells you when one is missing.
+
+| Tool | What it's for | Debian / Ubuntu | Arch Linux |
+| --- | --- | --- | --- |
+| `pw-dump` | Call profile and listening log. "Pause when taken off" uses it to leave music on the speakers alone | `pipewire-bin` | `pipewire` |
+| `wpctl` or `pactl` | The "Mute microphone" gesture | `wireplumber` or `pulseaudio-utils` | `wireplumber` or `libpulse` |
+| `pactl` | Switching codecs | `pulseaudio-utils` | `libpulse` |
+
+BlueZ gives the headphones' media keys to the program that asks first. If gestures don't arrive, that may be `mpris-proxy`. The Automation page says so when it's running, and `systemctl --user disable --now mpris-proxy` stops it if it runs as a service.
+
+The Automation page saves its settings in `~/.config/opensoni/automation.json`. The app reads that file when it starts and replaces it when you change something on the page, so quit the app before you edit it.
+
 ## Capturing traffic from the official app
 
 New commands come from watching what Sony's Android app sends:

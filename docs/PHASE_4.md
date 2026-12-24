@@ -1,6 +1,6 @@
 # Phase 4: desktop extras
 
-**Status: in progress since 2026-12-21. Process model decided on 2026-12-19 (see below).** See [the implementation plan](IMPLEMENTATION_PLAN.md) and [Phase 3](PHASE_3.md).
+**Status: implemented and tested on fake (2026-12-24); waiting for hardware checks.** The [known gaps](#known-gaps) list them. The process model was decided on 2026-12-19 (see below). See [the implementation plan](IMPLEMENTATION_PLAN.md) and [Phase 3](PHASE_3.md).
 
 Phase 4 is about desktop integration rather than new headset commands. Everything stays offline: no TCP listener and no internet access.
 
@@ -28,9 +28,10 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | CLI through the app | tested on fake (demo app) | Every subcommand except `frames`, which needs the raw link and asks you to quit the app. `list` and codec switching never needed the control channel. |
 | `opensoni status --json [--watch]` | tested on fake | Schema 1. Without the app, `--watch` holds its own session and ends when the headphones disconnect. |
 | Battery in title | tested on fake (demo app) | `WH-1000XM5 · 42% — OpenSoni`. |
+| Tray with the window closed | tested on fake (by hand) | Menu, tooltip, noise modes, a profile, headphones that leave and return, opening the window again and quitting, with a made-up tray host and an XM5 on a made-up BlueZ. |
 | Low-battery notification | implemented, logic tested | `org.freedesktop.Notifications` through `notify-rust`. Off, 10, 20 or 30%, saved in `~/.config/opensoni/low-battery`. |
 | Global hotkeys | implemented | Six portal shortcuts; only the original cycle suggests keys. Not yet tried against the KDE portal. |
-| Per-app profiles | tested on fake (demo app under X11) | `opensoni-desktop` crate and the Automation page. Settings in `~/.config/opensoni/automation.json`; what still has to be put back on the headphones in `~/.local/state/opensoni/restore.json`, so a crash is repaired at the next connection. |
+| Per-app profiles | tested on fake (demo app under X11) | `opensoni-desktop` crate and the Automation page. Settings in `~/.config/opensoni/automation.json`; what still has to be put back on the headphones in `~/.local/state/opensoni/restore.json`. Quitting puts it back, also with Ctrl+C or SIGTERM, and after a crash the next connection does. The focus was also followed on real compositors, in containers: sway 1.10.1 and KWin 6.3.6, which got the script again after a crash. GNOME (Mutter 48.7, with Xwayland running) and Weston 14 show as unavailable. |
 | Call profile | tested on fake (demo app and a private PipeWire) | Microphone use comes from `pw-dump --monitor`; level meters, recordings of the output and PipeWire's own filters don't count. Starts with noise cancelling and the Speech preset. |
 | Gesture actions | media keys tested on fake (demo app, a made-up BlueZ and media players) | "Gestures" on the Automation page, for every app or a single one; see [Gesture actions](#gesture-actions). Not yet tried with a real BlueZ. Quick Access as a button is a TODO(protocol) that needs the headphones; the recording steps are there, and `opensoni frames --logs` is tested on fake. |
 | Speak-to-Chat event | tested on fake | `speak_to_chat.active` in `status --json --watch` and the socket API. The message (T1 `F5 0C`) comes from the reference; TODO(protocol): record it from an XM5. |
@@ -77,3 +78,17 @@ Out of scope: speech recognition and assistants inside OpenSoni (a separate app 
 - Socket permissions and message size limits are tested.
 - Gesture actions: the Quick Access investigation records its frames as a fixture or ends as a TODO(protocol). Media-key remapping is tested with synthetic input events.
 - The same cargo checks as every phase pass. Only the user marks anything `verified on hardware`.
+
+## Known gaps
+
+These need the headphones:
+
+- What an XM5 sends when it's taken off, when Speak-to-Chat hears you and when the Quick Access button is pressed. The [recording steps](#gesture-actions) cover all three.
+- Sound pressure. Turn the listening log on, play something for two minutes and look for `sound_pressure` in `opensoni status --json`. It should follow the volume.
+- Gestures with a real BlueZ. "Gestures" on the Automation page shows the last one that arrived.
+- The call profile during a real call. If the headphones switch their equaliser off meanwhile, OpenSoni only sets the noise mode.
+
+These need a desktop that wasn't at hand:
+
+- Global shortcuts through KDE's portal.
+- The focused app on Plasma 5, where KWin keeps its scripts at another path. That part is only tested with a made-up KWin.
