@@ -17,6 +17,7 @@ mod media;
 mod microphone;
 pub mod pipewire;
 pub mod profiles;
+pub mod signals;
 pub mod store;
 mod wear;
 

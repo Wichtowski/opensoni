@@ -30,6 +30,8 @@ use gpui::{
     px, size,
 };
 use gpui_platform::application;
+#[cfg(target_os = "linux")]
+use opensoni_desktop::signals;
 
 use crate::panel::Panel;
 
@@ -45,6 +47,11 @@ fn main() {
         Some(api::Instance::First(listener)) => Some(listener),
         None => None,
     };
+    // Before anything changes that has to be put back.
+    #[cfg(target_os = "linux")]
+    let quit_request = signals::quit_request()
+        .inspect_err(|error| eprintln!("OpenSoni: could not listen for signals: {error}"))
+        .ok();
     let (link, status) = bluetooth::start();
     #[cfg(target_os = "linux")]
     let (automation, automation_page) = automation::start(status.clone(), link.commands.clone());
@@ -81,6 +88,14 @@ fn main() {
                                 Some(opening) => opening.await,
                                 None => return,
                             }
+                        }
+                    })
+                    .detach();
+                }
+                if let Some(quit_request) = quit_request {
+                    cx.spawn(async move |cx| {
+                        if quit_request.await.is_ok() {
+                            cx.update(|cx| cx.quit());
                         }
                     })
                     .detach();
