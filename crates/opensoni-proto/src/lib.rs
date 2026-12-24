@@ -14,6 +14,7 @@
 
 pub mod behaviour;
 pub mod command;
+pub mod events;
 pub mod frame;
 pub mod profile;
 pub mod sound;

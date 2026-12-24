@@ -1,0 +1,32 @@
+[package]
+name = "opensoni-desktop"
+description = "Desktop extras for Linux: per-app and call profiles, gestures, media control and the listening log."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+opensoni-core.workspace = true
+opensoni-ipc.workspace = true
+opensoni-proto.workspace = true
+opensoni-transport.workspace = true
+futures-util = "0.3"
+jiff = { version = "0.2", default-features = false, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { workspace = true, features = ["signal"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = "0.13"
+# Without the `tokio` feature, so the connection works from any thread.
+zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy", "service"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+wayland-protocols-wlr = { version = "0.3", features = ["server"] }
+wayland-server = "0.31"
+zbus = { version = "6.7", default-features = false, features = ["object-manager"] }
+
+[lints]
+workspace = true

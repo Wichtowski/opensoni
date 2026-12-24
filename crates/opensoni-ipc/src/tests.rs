@@ -164,6 +164,50 @@ async fn builds_status_from_the_xm5_fixture() {
     assert_eq!(serde_json::from_str::<Status>(&json).unwrap(), status);
 }
 
+/// What scripts act on: Speak-to-Chat hearing you, the headphones coming off
+/// and how loud playback is.
+#[tokio::test]
+async fn reports_events_as_optional_fields() {
+    let fixture = format!("{XM5_FIXTURE}\n0e 5a00 5b0048ff");
+    let (host, fake) = fake::spawn_emulator(&fixture).unwrap();
+    let device = Device::new(host, ProtocolVersion::V2);
+    device.initialize().await.unwrap();
+    let before = Status::connected(&demo_info(), &device.state().borrow());
+    let quiet = before.device.clone().unwrap();
+    assert_eq!(quiet.speak_to_chat.unwrap().active, None);
+    assert_eq!((quiet.worn, quiet.sound_pressure), (None, None));
+
+    device.read_sound_pressure().await.unwrap();
+    fake.notify(
+        opensoni_proto::DataType::DataMdr,
+        [&[0xC9, 0x01, 0x0A][..], b"unitRemove", &[0, 0]].concat(),
+    );
+    fake.notify(opensoni_proto::DataType::DataMdr, [0xF5, 0x0C, 0x00, 0x01]);
+    let mut states = device.state();
+    let state = states
+        .wait_for(|state| state.speak_to_chat_active.is_some())
+        .await
+        .unwrap()
+        .clone();
+    let status = Status::connected(&demo_info(), &state);
+    let json = serde_json::to_value(&status).unwrap();
+    assert_eq!(json["device"]["speak_to_chat"]["active"], true);
+    assert_eq!(json["device"]["worn"], false);
+    assert_eq!(json["device"]["sound_pressure"], 72);
+
+    // A status from an app without these fields still reads as "not known".
+    let mut older = json;
+    let device = older["device"].as_object_mut().unwrap();
+    device.remove("worn");
+    device.remove("sound_pressure");
+    device["speak_to_chat"]
+        .as_object_mut()
+        .unwrap()
+        .remove("active");
+    let older: Status = serde_json::from_value(older).unwrap();
+    assert_eq!(older, before);
+}
+
 #[cfg(unix)]
 mod socket {
     use std::os::unix::fs::PermissionsExt;

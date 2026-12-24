@@ -208,6 +208,9 @@ pub enum Report {
     NoiseCapability(NoiseCapability),
     Battery(BatteryReport),
     Setting(SettingReport),
+    /// `SafeListeningRetExtendedParam`: how loud playback is, in dB. `None` while
+    /// there is nothing to measure.
+    SoundPressure(Option<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -220,6 +223,8 @@ pub enum Query {
     NoiseCapability,
     Battery(u8),
     Setting(Setting),
+    /// A `SafeListeningInquiredType` from [`Capabilities::sound_pressure`].
+    SoundPressure(u8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -291,6 +296,10 @@ impl Query {
             }
             Self::Setting(Setting::Codec) => Request::new(T1, [0x18, 0], 0x19, Some(0x1B)),
             Self::Setting(_) => return None,
+            Self::SoundPressure(id @ 0..=3) if version == ProtocolVersion::V2 => {
+                Request::new(T2, [0x5A, id], 0x5B, None)
+            }
+            Self::SoundPressure(_) => return None,
         })
     }
 
@@ -327,6 +336,11 @@ impl Query {
                 Report::Setting(SettingReport::Codec(Codec::from(codec)))
             }
             Self::Setting(setting) => Report::Setting(v2::setting_report(setting, body)?),
+            Self::SoundPressure(_) => {
+                // `levelPerPeriod`, then why there is none: not playing, in a call or detached.
+                let [level, _cause] = *body else { return None };
+                Report::SoundPressure((level != 0xFF).then_some(level))
+            }
         })
     }
 }
@@ -384,6 +398,13 @@ impl Capabilities {
         inquiries
     }
 
+    /// Which reading of the sound pressure the headphones offer, if any.
+    pub fn sound_pressure(&self, version: ProtocolVersion) -> Option<u8> {
+        // `SAFE_LISTENING_HBS_1`, `TWS_1`, `HBS_2`, `TWS_2`: functions 50-53, inquiries 00-03.
+        (0..=3)
+            .find(|id| version == ProtocolVersion::V2 && self.has(DataType::DataMdrNo2, 0x50 + id))
+    }
+
     pub fn settings(&self, version: ProtocolVersion) -> Vec<Setting> {
         match version {
             ProtocolVersion::V1 => self
@@ -428,7 +449,8 @@ fn battery(version: ProtocolVersion, id: u8, body: &[u8]) -> Option<BatteryRepor
     })
 }
 
-fn string(bytes: &[u8]) -> Option<(String, &[u8])> {
+/// `MDRPrefixedString`: a length byte, then UTF-8. Returns the rest too.
+pub(crate) fn string(bytes: &[u8]) -> Option<(String, &[u8])> {
     let (&length, bytes) = bytes.split_first()?;
     let (value, rest) = bytes.split_at_checked(length as usize)?;
     Some((std::str::from_utf8(value).ok()?.to_owned(), rest))
@@ -530,6 +552,46 @@ mod tests {
         assert!(query.decode(ProtocolVersion::V2, &truncated).is_none());
         let inverted = Frame::new(DataType::DataMdr, 0, vec![0x61, 0x17, 1, 0, 9, 2, 1]);
         assert!(query.decode(ProtocolVersion::V2, &inverted).is_none());
+    }
+
+    #[test]
+    fn reads_sound_pressure_from_the_advertised_variant() {
+        let version = ProtocolVersion::V2;
+        let advertises = |id| Capabilities {
+            table1: vec![],
+            table2: vec![SupportFunction { id, priority: None }],
+        };
+        // SAFE_LISTENING_HBS_1/TWS_1/HBS_2/TWS_2 are functions 50-53, inquiries 00-03.
+        assert_eq!(advertises(0x50).sound_pressure(version), Some(0));
+        assert_eq!(advertises(0x53).sound_pressure(version), Some(3));
+        assert_eq!(advertises(0x54).sound_pressure(version), None);
+        assert_eq!(
+            advertises(0x50).sound_pressure(ProtocolVersion::V1),
+            None,
+            "v1 has no documented reading"
+        );
+
+        let query = Query::SoundPressure(3);
+        let request = query.request(version).unwrap();
+        assert_eq!(request.table, DataType::DataMdrNo2);
+        assert_eq!(request.payload, [0x5A, 0x03]);
+        assert!(query.request(ProtocolVersion::V1).is_none());
+        assert!(Query::SoundPressure(4).request(version).is_none());
+
+        // WF-1000XM5 6.1.0 reference packet 000138: nothing playing, so no level.
+        let silent = Frame::new(DataType::DataMdrNo2, 0, vec![0x5B, 0x03, 0xFF, 0x00]);
+        assert_eq!(
+            query.decode(version, &silent),
+            Some(Report::SoundPressure(None))
+        );
+        // Synthetic level in the field order of SafeListeningRetExtendedParam.
+        let playing = Frame::new(DataType::DataMdrNo2, 0, vec![0x5B, 0x03, 0x48, 0xFF]);
+        assert_eq!(
+            query.decode(version, &playing),
+            Some(Report::SoundPressure(Some(72)))
+        );
+        let truncated = Frame::new(DataType::DataMdrNo2, 0, vec![0x5B, 0x03, 0x48]);
+        assert_eq!(query.decode(version, &truncated), None);
     }
 
     #[test]

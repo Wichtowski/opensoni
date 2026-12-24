@@ -213,6 +213,14 @@ impl Panel {
         if let Some(message) = self.message.clone() {
             notices.push(theme::hint(message).into_any_element());
         }
+        // Otherwise it looks as if the headphones changed their settings themselves.
+        // The Automation page says so next to the profile.
+        #[cfg(target_os = "linux")]
+        if (self.page_width == 0.0 || self.section != Section::Automation)
+            && let Some(profile) = self.active_profile()
+        {
+            notices.push(theme::hint(profile).into_any_element());
+        }
         if let Some(alert) = self.snapshot.as_ref().and_then(|state| state.alert) {
             notices.push(crate::sound::alert_banner(alert, cx).into_any_element());
         }
@@ -278,6 +286,21 @@ impl Panel {
         rows.into_iter()
             .map(IntoElement::into_any_element)
             .collect()
+    }
+
+    /// What OpenSoni does by itself, one group of rows per feature.
+    fn automation_page(&self, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
+        #[cfg(target_os = "linux")]
+        {
+            self.automation_groups(cx)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = cx;
+            vec![vec![
+                theme::hint("Automation requires Linux.").into_any_element(),
+            ]]
+        }
     }
 
     fn page_header(&self, section: Section, eyebrow: bool, title_size: f32) -> Div {
@@ -385,6 +408,11 @@ impl Panel {
             Section::Devices => {
                 let rows = self.device_rows(cx);
                 page.extend(theme::row_card(rows).map(IntoElement::into_any_element));
+            }
+            Section::Automation => {
+                for rows in self.automation_page(cx) {
+                    page.extend(theme::row_card(rows).map(IntoElement::into_any_element));
+                }
             }
             Section::About => {
                 for rows in [self.headphone_rows(), self.app_rows(cx)] {
@@ -571,7 +599,12 @@ impl Panel {
 
     pub(crate) fn split(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.section.in_split();
-        let mut tabs = div().flex().gap_1().border_b_1().border_color(rgb(BORDER));
+        let mut tabs = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .border_b_1()
+            .border_color(rgb(BORDER));
         for (index, section) in Section::ALL
             .into_iter()
             .filter(|section| *section != Section::Noise)
@@ -886,6 +919,13 @@ impl Panel {
                 }
             }
         }
+        let automation = div().grid().grid_cols(2).gap_x_8().gap_y_4().children(
+            self.automation_page(cx)
+                .into_iter()
+                .filter(|rows| !rows.is_empty())
+                .map(|rows| theme::rows(rows, false)),
+        );
+        grid = grid.child(tile("Automation").col_span(3).child(automation));
         grid = grid.child(
             tile("About").col_span(3).child(
                 div()

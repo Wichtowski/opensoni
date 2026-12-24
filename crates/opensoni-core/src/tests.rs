@@ -98,6 +98,33 @@ async fn changes_noise_without_overwriting_stored_ambient_settings() {
     assert_eq!(device.noise_status().await.unwrap().mode, ambient);
 }
 
+/// The headphones keep an ambient level while cancelling noise. A profile that
+/// used another level must not leave it behind.
+#[tokio::test(start_paused = true)]
+async fn restores_the_stored_ambient_level_with_the_mode() {
+    let (host, fake) = fake::spawn_emulator(XM5_FIXTURE).unwrap();
+    let device = Device::new(host, ProtocolVersion::V2);
+    device
+        .set_noise_mode(NoiseMode::NoiseCancelling)
+        .await
+        .unwrap();
+    let original = device.noise_status().await.unwrap();
+    assert_eq!((original.ambient_level, original.voice_focus), (20, true));
+    device
+        .set_noise_mode(NoiseMode::Ambient {
+            level: 5,
+            voice_focus: false,
+        })
+        .await
+        .unwrap();
+
+    let sent = fake.received().len();
+    device.restore_noise(original).await.unwrap();
+    assert_eq!(device.noise_status().await.unwrap(), original);
+    // Mode and level go out together, so Ambient sound isn't heard in between.
+    assert_eq!(fake.received().len(), sent + 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rejects_ambient_levels_outside_the_reported_range_without_sending() {
     let (host, fake) = fake::spawn_emulator(XM5_FIXTURE).unwrap();
@@ -422,6 +449,151 @@ mod sound {
             Err(CoreError::Unsupported(_))
         ));
         assert!(fake.received().iter().all(|frame| frame.payload[0] != 0xE8));
+    }
+}
+
+mod events {
+    use opensoni_proto::events::Log;
+
+    use super::*;
+
+    async fn emulate(fixture: &str) -> (Device<tokio::io::DuplexStream>, fake::EmulatorHandle) {
+        let (host, fake) = fake::spawn_emulator(fixture).unwrap();
+        let device = Device::new(host, ProtocolVersion::V2);
+        device.initialize().await.unwrap();
+        (device, fake)
+    }
+
+    /// A log entry with an empty value and no details, as the WH-1000XM6 sends them.
+    fn log_entry(key: &str) -> Vec<u8> {
+        let mut payload = vec![0xC9, 0x01, u8::try_from(key.len()).unwrap()];
+        payload.extend(key.as_bytes());
+        payload.extend([0x00, 0x00]);
+        payload
+    }
+
+    /// On table 1 the same opcode reads the equaliser's band labels.
+    fn pressure_reads(fake: &fake::EmulatorHandle) -> usize {
+        fake.received()
+            .iter()
+            .filter(|frame| frame.data_type == DataType::DataMdrNo2 && frame.payload[0] == 0x5A)
+            .count()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follows_the_headphones_coming_off_and_going_back_on() {
+        let (device, fake) = emulate(XM5_FIXTURE).await;
+        assert_eq!(device.state().borrow().worn, None);
+        device.watch_log(Log::Operation, true).await.unwrap();
+        let request = fake.received().last().unwrap().clone();
+        assert_eq!(request.data_type, DataType::DataMdr);
+        assert_eq!(request.payload, [0xC4, 0x01, 0x00]);
+
+        let mut updates = device.state();
+        for (key, worn) in [("unitRemove", false), ("unitWear", true)] {
+            fake.notify(DataType::DataMdr, log_entry(key));
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                updates.wait_for(|state| state.worn == Some(worn)),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+        // Entries about anything else leave it as it was. The battery marks the end.
+        fake.notify(DataType::DataMdr, log_entry("playPause"));
+        fake.notify(DataType::DataMdr, [0x25, 0, 12, 0]);
+        let after = tokio::time::timeout(
+            Duration::from_secs(1),
+            updates.wait_for(|state| state.battery_percent == Some(12)),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .clone();
+        assert_eq!(after.worn, Some(true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn asks_only_headphones_that_advertise_the_feature() {
+        let (device, fake) =
+            emulate("0c 0000 0100030020160000\n0c 0600 070000\n0e 0600 070000").await;
+        let sent = fake.received().len();
+        for log in [Log::Action, Log::Operation] {
+            assert!(matches!(
+                device.watch_log(log, true).await,
+                Err(CoreError::NotOffered(_))
+            ));
+        }
+        assert!(matches!(
+            device.read_sound_pressure().await,
+            Err(CoreError::NotOffered(_))
+        ));
+        assert_eq!(fake.received().len(), sent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_log_has_its_own_function() {
+        // Made-up headphones that keep only one of the logs: C1 is the action log, C2 the
+        // operation log.
+        for (function, kept, other, switch) in [
+            ("c1", Log::Action, Log::Operation, [0xC4, 0x00, 0x00]),
+            ("c2", Log::Operation, Log::Action, [0xC4, 0x01, 0x00]),
+        ] {
+            let fixture = format!("0c 0000 0100030020160001\n0c 0600 070001{function}ff");
+            let (device, fake) = emulate(&fixture).await;
+            device.watch_log(kept, true).await.unwrap();
+            assert_eq!(fake.received().last().unwrap().payload, switch);
+            let sent = fake.received().len();
+            let refused = device.watch_log(other, true).await.unwrap_err();
+            let name = match other {
+                Log::Action => "these headphones don't offer an action log",
+                Log::Operation => "these headphones don't offer an operation log",
+            };
+            assert_eq!(refused.to_string(), name);
+            assert_eq!(fake.received().len(), sent);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_speak_to_chat_hearing_you() {
+        let (device, fake) = emulate(XM5_FIXTURE).await;
+        let mut updates = device.state();
+        assert_eq!(updates.borrow().speak_to_chat_active, None);
+        for active in [true, false] {
+            fake.notify(DataType::DataMdr, [0xF5, 0x0C, 0x00, u8::from(active)]);
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                updates.wait_for(|state| state.speak_to_chat_active == Some(active)),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_sound_pressure_when_asked() {
+        // Synthetic reply: the XM5 advertises function 50, but its answer isn't captured yet.
+        let fixture = format!("{XM5_FIXTURE}\n0e 5a00 5b0048ff");
+        let (device, fake) = emulate(&fixture).await;
+        assert_eq!(pressure_reads(&fake), 0, "connecting must not read it");
+        assert_eq!(device.read_sound_pressure().await.unwrap(), Some(72));
+        assert_eq!(device.state().borrow().sound_pressure, Some(72));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_sound_pressure_read_is_not_repeated() {
+        let (device, fake) = emulate(XM5_FIXTURE).await;
+        for _ in 0..2 {
+            assert!(matches!(
+                device.read_sound_pressure().await,
+                Err(CoreError::NoResponse(Query::SoundPressure(0)))
+            ));
+        }
+        assert_eq!(pressure_reads(&fake), 1);
+        // The rest of the connection still works.
+        device.set_noise_mode(NoiseMode::Off).await.unwrap();
     }
 }
 

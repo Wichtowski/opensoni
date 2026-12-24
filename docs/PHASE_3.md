@@ -50,6 +50,6 @@ Multipoint goes last because it can drop or move the connection.
 
 ## Known gaps
 
-- Whether the headset notifies when Speak-to-Chat triggers. Check with `opensoni frames` while talking with Speak-to-Chat on.
+- Speak-to-Chat triggering: the reference has a message for it after all (T1 `F5 0C`), which [Phase 4](PROTOCOL.md#events-and-logs-v2-phase-4) uses. TODO(protocol): record it from the XM5 by talking with Speak-to-Chat on while `opensoni frames` runs.
 - Device switching, connecting and disconnecting: TODO(protocol) for the XM5 variant.
 - v1 (WH-1000XM3) behaviour writes: the v1 auto power off write opcode differs between the generated code (`F8`) and the XM3 notes (`FC`). This stays a TODO(protocol) until there's a fixture.

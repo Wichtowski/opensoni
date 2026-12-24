@@ -4,6 +4,8 @@ mod ambient;
 #[cfg(target_os = "linux")]
 mod api;
 mod assets;
+#[cfg(target_os = "linux")]
+mod automation;
 mod behaviour;
 mod bluetooth;
 mod credits;
@@ -28,6 +30,8 @@ use gpui::{
     px, size,
 };
 use gpui_platform::application;
+#[cfg(target_os = "linux")]
+use opensoni_desktop::signals;
 
 use crate::panel::Panel;
 
@@ -43,7 +47,14 @@ fn main() {
         Some(api::Instance::First(listener)) => Some(listener),
         None => None,
     };
+    // Before anything changes that has to be put back.
+    #[cfg(target_os = "linux")]
+    let quit_request = signals::quit_request()
+        .inspect_err(|error| eprintln!("OpenSoni: could not listen for signals: {error}"))
+        .ok();
     let (link, status) = bluetooth::start();
+    #[cfg(target_os = "linux")]
+    let (automation, automation_page) = automation::start(status.clone(), link.commands.clone());
     #[cfg(target_os = "linux")]
     let shows = listener.map(|listener| api::serve(listener, status, link.commands.clone()));
     #[cfg(not(target_os = "linux"))]
@@ -57,6 +68,9 @@ fn main() {
             let panel = cx.new(|cx| Panel::new(link, cx));
             #[cfg(target_os = "linux")]
             {
+                panel.update(cx, |panel, cx| {
+                    panel.connect_automation(automation_page, cx)
+                });
                 if tray::preferred() {
                     panel.update(cx, Panel::enable_tray);
                 }
@@ -78,6 +92,14 @@ fn main() {
                     })
                     .detach();
                 }
+                if let Some(quit_request) = quit_request {
+                    cx.spawn(async move |cx| {
+                        if quit_request.await.is_ok() {
+                            cx.update(|cx| cx.quit());
+                        }
+                    })
+                    .detach();
+                }
             }
 
             cx.on_window_closed({
@@ -92,6 +114,11 @@ fn main() {
 
             show_panel(panel, cx).detach();
         });
+
+    #[cfg(target_os = "linux")]
+    if let Some(automation) = automation {
+        automation.quit();
+    }
 }
 
 fn show_panel(panel: Entity<Panel>, cx: &mut App) -> Task<()> {

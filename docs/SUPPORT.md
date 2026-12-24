@@ -59,12 +59,24 @@ The UI and CLI show a control only when the connected headphones list the matchi
 | Switching, connecting or disconnecting a paired device | — (TODO(protocol)) | — |
 | Voice guidance volume and language changes | — (unsupported on this model / out of scope) | — |
 
+## Phase 4: events
+
+An XM5 advertises these, but none has been recorded from one yet. [Events and logs](PROTOCOL.md#events-and-logs-v2-phase-4) says where the messages come from.
+
+| Feature | WH-1000XM5 (v2) | WH-1000XM3 (v1) |
+| --- | --- | --- |
+| Speak-to-Chat hears you | tested on fake | — |
+| Taken off and put back on (operation log) | tested on fake | — |
+| Sound pressure | tested on fake | — |
+| Quick Access button for actions of your own | — (TODO(protocol)) | — |
+
 ## Desktop
 
 | Feature | Status |
 | --- | --- |
 | Tray icon: white headphones with the battery percentage over the pads, coloured green to red in 4% steps (StatusNotifierItem hosts) | implemented |
-| Tray tooltip with model, battery and noise mode | implemented |
+| Tray tooltip with model, battery and noise mode | tested on fake (by hand) |
+| Tray menu (noise modes, open, quit), also with the window closed | tested on fake (by hand) |
 | One app per session: launching it again shows the running app's window | tested on fake |
 | Socket API at `$XDG_RUNTIME_DIR/opensoni/app.sock`: versioned JSON lines, owner-only directory and socket, peer UID check, 64 KiB messages, old `show` line still accepted | tested on fake |
 | CLI goes through the running app (every subcommand except `frames`, which needs the raw link) | tested on fake (demo app) |
@@ -72,6 +84,13 @@ The UI and CLI show a control only when the connected headphones list the matchi
 | Battery in the window title | tested on fake (demo app) |
 | Low battery notification at 10, 20 or 30% (once per drop, rearms after charging or +5%) | implemented; logic tested |
 | Global shortcuts (XDG portal): cycle, each noise mode, next EQ preset, Speak-to-Chat | implemented |
+| App profiles: noise mode and EQ preset while an app's window has the focus, put back afterwards. X11, KDE Plasma and wlroots compositors; unavailable elsewhere, such as on GNOME under Wayland | tested on fake (demo app); the focus also on real sway and KWin 6 |
+| Call profile: the same while an app records from a microphone (PipeWire) | tested on fake (demo app) |
+| Gestures: play/pause, next and previous, once or twice, switch the noise mode, mute the microphone or run a command, for every app or a single one | tested on fake (demo app, made-up BlueZ) |
+| Pause when taken off, on the desktop: pauses the media players that play (MPRIS) and starts them again | tested on fake (demo app) |
+| Listening log: time per day and average loudness, only on this computer | tested on fake (demo app) |
+| Profiles are put back when the app quits, also with Ctrl+C or SIGTERM, and after a crash at the next connection | tested on fake |
+| `opensoni frames --logs`: also records the logs the headphones keep | tested on fake |
 | Ambient level slider, written live while dragging; changes made during a write are queued, newest wins, and the panel doesn't dim | implemented |
 | Equaliser as vertical sliders (drag or click; written on release) | implemented |
 | Layout by window size: compact, split, sidebar and dashboard, following the "OpenSoni UI layout options" design | implemented |

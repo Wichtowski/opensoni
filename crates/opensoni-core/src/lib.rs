@@ -1,6 +1,7 @@
 //! Device sessions and typed state for Sony headphones.
 
 mod behaviour;
+mod events;
 mod session;
 mod sound;
 
@@ -41,6 +42,8 @@ pub enum CoreError {
     InvalidValue(String),
     #[error("the headphones aren't waiting for an answer")]
     NoAlert,
+    #[error("these headphones don't offer {0}")]
+    NotOffered(&'static str),
     #[error(transparent)]
     Command(#[from] command::CommandError),
     #[error(transparent)]
@@ -71,6 +74,14 @@ pub struct DeviceState {
     pub batteries: BatteryState,
     pub battery_percent: Option<u8>,
     pub settings: HashMap<Setting, SettingReport>,
+    /// Whether the headphones are on your head. `None` until their log says so,
+    /// which needs [`Device::watch_log`].
+    pub worn: Option<bool>,
+    /// Whether Speak-to-Chat is holding playback right now. `None` until the
+    /// headphones mention it.
+    pub speak_to_chat_active: Option<bool>,
+    /// The last reading of [`Device::read_sound_pressure`], in dB.
+    pub sound_pressure: Option<u8>,
     pub unavailable: Vec<Query>,
     /// The latest fixed-message alert, until it is answered.
     pub alert: Option<opensoni_proto::sound::Alert>,
@@ -105,6 +116,7 @@ impl DeviceState {
                 self.batteries.right = Some(right);
             }
             Report::Battery(BatteryReport::Case(battery)) => self.batteries.case = Some(battery),
+            Report::SoundPressure(level) => self.sound_pressure = level,
             Report::Setting(report) => {
                 if let Query::Setting(setting) = query {
                     self.settings.insert(setting, report);
@@ -116,6 +128,7 @@ impl DeviceState {
 
     fn apply_frame(&mut self, version: ProtocolVersion, frame: &Frame) {
         self.apply_alert(version, frame);
+        self.apply_event(version, frame);
         let discovery = [
             Query::Protocol,
             Query::Model,
@@ -137,11 +150,16 @@ impl DeviceState {
             .settings(version)
             .into_iter()
             .map(Query::Setting);
+        let sound_pressure = self
+            .capabilities
+            .sound_pressure(version)
+            .map(Query::SoundPressure);
         for query in discovery
             .into_iter()
             .chain(noise)
             .chain(batteries)
             .chain(settings)
+            .chain(sound_pressure)
         {
             if let Some(report) = query.decode(version, frame) {
                 self.apply(query, report);
@@ -296,7 +314,24 @@ impl<T: Transport> Device<T> {
         Ok(self.initialize().await?.settings.remove(&setting))
     }
 
+    /// Switches the noise mode. The ambient level the headphones store stays as it
+    /// is, unless `mode` brings its own.
     pub async fn set_noise_mode(&self, mode: NoiseMode) -> Result<(), CoreError> {
+        self.write_noise(mode, None).await
+    }
+
+    /// Puts back a noise state read earlier, including the ambient level stored
+    /// while another mode is on. v1 headphones only take the mode.
+    pub async fn restore_noise(&self, state: NoiseStatus) -> Result<(), CoreError> {
+        self.write_noise(state.mode, Some(state)).await
+    }
+
+    /// Writes `mode` with the `stored` ambient settings, or the current ones.
+    async fn write_noise(
+        &self,
+        mode: NoiseMode,
+        stored: Option<NoiseStatus>,
+    ) -> Result<(), CoreError> {
         let mut exchange = self.exchanges.lock().await;
         // The v1 demo and existing users can still construct an ACK-only session.
         if self.version == ProtocolVersion::V1 && self.state.borrow().protocol.is_none() {
@@ -320,13 +355,14 @@ impl<T: Transport> Device<T> {
             return Err(command::CommandError::AmbientLevelOutOfRange(level).into());
         }
         let current = current.noise.ok_or(CoreError::NoResponse(Query::Noise))?;
-        if current.mode == mode {
+        let stored = stored.unwrap_or(current);
+        if current == (NoiseStatus { mode, ..stored }) {
             return Ok(());
         }
 
         let payload = match self.version {
             ProtocolVersion::V1 => command::v1::set_noise_mode(mode)?,
-            ProtocolVersion::V2 => command::v2::set_noise_mode(mode, current)?,
+            ProtocolVersion::V2 => command::v2::set_noise_mode(mode, stored)?,
         };
         let request = Query::Noise
             .request(self.version)
