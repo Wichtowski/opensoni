@@ -121,7 +121,30 @@ Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesCl
 
 - The WH-1000XM5 (2.5.1) names slot `D1` `TOUCH_PANEL_SETTING` and slot `D2` `MULTIPOINT_SETTING` (with summary `MULTIPOINT_SETTING_SUMMARY_LDAC_AVAILABLE`), so OpenSoni uses the general setting for multipoint. The T2 source switch (`36 01` → `37 01`, raw `01` on the XM5) has no documented enum and stays read-only.
 - Writes that change the connection can raise an alert (`99 00 message action`), for example `06`/`07` for multipoint and `0A`–`0D` for the touch panel. The app shows these in its banner and the CLI asks before answering.
-- Not documented in the sources, so not implemented: whether the headset notifies when Speak-to-Chat actually triggers (`opensoni frames` prints every frame for checking this), switching/connecting/disconnecting paired devices on the XM5 variant, and the v1 (XM3) behaviour writes.
+- Not documented in the sources, so not implemented: switching/connecting/disconnecting paired devices on the XM5 variant, and the v1 (XM3) behaviour writes.
+
+## Events and logs (v2, Phase 4)
+
+Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesClient. What was seen on the wire comes from its [pull request 63](https://github.com/mos9527/SonyHeadphonesClient/pull/63) by phedoreanu, on a WH-1000XM6 with firmware 27.02. TODO(protocol): the XM5 advertises everything here, but none of it has been recorded from one yet. `opensoni frames --logs` prints the messages as they come in.
+
+| What | Table | Message | Body | Support function |
+| --- | --- | --- | --- | --- |
+| Turn a log on or off | T1 | SET `C4 log off`, answered only by an ACK | log `00` action, `01` operation; `00` on, `01` off | `C1` action, `C2` operation |
+| Operation log entry | T1 | NTFY `C9 01` | key and value, count, then a key and value per detail; all of them length-prefixed strings | `C2` |
+| Action log message | T1 | NTFY `C9 00` | 16-bit big-endian length, then text in JSON | `C1` |
+| Speak-to-Chat hears you | T1 | NTFY `F5 0C on effect` | effect `01` started, `00` ended | `FC` |
+| Sound pressure | T2 | GET `5A id` → RET `5B id level cause` | dB, or `FF` for no reading; cause `00` not playing, `01` in a call, `02` taken off | `50`–`53` for id `00`–`03` |
+
+- The XM6 logs `unitRemove` when it's taken off and `unitWear` when it's put back on, with an empty value and no details. It repeats old entries right after connecting, so OpenSoni ignores the first three seconds. Other keys don't change anything.
+- OpenSoni turns the operation log on when "Pause when taken off" or the listening log needs it, and leaves it on until the headphones disconnect. Only `opensoni frames --logs` turns on the action log. No source says what it contains.
+- T2 `F2 00` → `F3 00 status` also tells whether the headphones are worn. The XM6 answers it without advertising it. OpenSoni only asks for what headphones advertise, so it doesn't use this.
+- With a second device connected (multipoint), the XM6's own pause only reaches that device.
+
+### Quick Access
+
+Not implemented. The XM5 advertises `QUICK_ACCESS` (T1 `FD`) and `QUICK_ACCESS_EASY_SETTING` (T2 `F2`). The reference has the settings behind the first one, on T1 with inquiry `0D`: which button it is and what each kind of press can do (`F0 0D` → `F1 0D`), and what each does now (`F6 0D` → `F7 0D`, written with `F8 0D`). The button is `00` L/R, `01` NC/AMB or `02` a button of its own. The NC/AMB button setting OpenSoni writes (`68 30`) has no value for Quick Access, so it has to be assigned in Sony's app.
+
+TODO(protocol): no source documents a message for a press. [Phase 4](PHASE_4.md#gesture-actions) has the steps for finding out.
 
 ## Fixtures
 
@@ -131,6 +154,10 @@ Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesCl
 | WH-1000XM3 4.5.2 support list (`profile.rs` tests) | mos9527/SonyHeadphonesClient test capture `CONNECT_RET_SUPPORT_FUNCTION`, packet 000023. |
 | `crates/opensoni-audio/fixtures/pactl-17-wh1000xm5-cards.json` | `pactl --format=json list cards` (pactl 17.0, PipeWire) with a WH-1000XM5 connected, trimmed to the Bluetooth card; the address is replaced by `AA:BB:CC:DD:EE:FF`. |
 | WF-1000XM5 6.1.0 earbud and case battery (`opensoni-core` tests) | mos9527/SonyHeadphonesClient test captures `POWER_RET_STATUS`, packets 000131 and 000135. |
+| WF-1000XM5 6.1.0 sound pressure (`profile.rs` tests) | mos9527/SonyHeadphonesClient test capture `SAFE_LISTENING_RET_EXTENDED_PARAM`, packet 000138: no reading, not playing. |
+| WH-1000XM6 27.02 `unitRemove` log entry (`events.rs` tests) | The bytes quoted in mos9527/SonyHeadphonesClient pull request 63. |
+
+Frames nobody has captured yet are built by hand in the field order of the reference, and their tests say "synthetic".
 
 ## Not implemented yet
 

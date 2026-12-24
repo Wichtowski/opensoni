@@ -1,4 +1,4 @@
-//! Things the headphones announce on their own (Phase 4): the operation log,
+//! Things the headphones announce on their own (Phase 4): their logs, one of
 //! which tells when they come off or go back on, and Speak-to-Chat starting.
 //!
 //! Layouts come from mos9527/SonyHeadphonesClient
@@ -10,9 +10,33 @@ use crate::profile::string;
 use crate::{DataType, Frame};
 
 const LOG_NTFY_PARAM: u8 = 0xC9;
+const ACTION_LOG_NOTIFIER: u8 = 0x00;
 const TIME_SERIES_OPERATIONLOG_NOTIFIER: u8 = 0x01;
 const SYSTEM_NTFY_STATUS: u8 = 0xF5;
 const SMART_TALKING_MODE_TYPE2: u8 = 0x0C;
+
+/// A log the headphones send while they are used, but only when asked
+/// (`LogInquiredType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Log {
+    /// Messages in JSON, see [`action_log`]. No source says what about.
+    Action,
+    /// What happens to the headphones, see [`LogEntry`].
+    Operation,
+}
+
+/// A message from the action log (`NotifyLogParamActionLog`, T1).
+pub fn action_log(frame: &Frame) -> Option<String> {
+    // `MDRPrefixedString16BE`: the length takes two bytes here.
+    let [LOG_NTFY_PARAM, ACTION_LOG_NOTIFIER, high, low, message @ ..] = frame.payload.as_slice()
+    else {
+        return None;
+    };
+    let whole = usize::from(u16::from_be_bytes([*high, *low])) == message.len();
+    (whole && frame.data_type == DataType::DataMdr)
+        .then(|| std::str::from_utf8(message).ok().map(str::to_owned))
+        .flatten()
+}
 
 /// One entry of the headphones' operation log
 /// (`NotifyLogParamTimeSeriesOperationLog`, T1).
@@ -76,18 +100,19 @@ pub fn speak_to_chat_active(frame: &Frame) -> Option<bool> {
 }
 
 pub mod v2 {
-    use super::TIME_SERIES_OPERATIONLOG_NOTIFIER;
+    use super::{ACTION_LOG_NOTIFIER, Log, TIME_SERIES_OPERATIONLOG_NOTIFIER};
 
     const LOG_SET_STATUS: u8 = 0xC4;
 
-    /// `SetLogStatusTimeSeriesOperationLog`, T1. The headphones only ACK it.
-    pub fn watch_log(enabled: bool) -> Vec<u8> {
+    /// `SetLogStatusActionLog` or `SetLogStatusTimeSeriesOperationLog`, T1. The
+    /// headphones only ACK it.
+    pub fn watch_log(log: Log, enabled: bool) -> Vec<u8> {
+        let log = match log {
+            Log::Action => ACTION_LOG_NOTIFIER,
+            Log::Operation => TIME_SERIES_OPERATIONLOG_NOTIFIER,
+        };
         // `EnableDisable`: `ENABLE = 0x00`, `DISABLE = 0x01`.
-        vec![
-            LOG_SET_STATUS,
-            TIME_SERIES_OPERATIONLOG_NOTIFIER,
-            u8::from(!enabled),
-        ]
+        vec![LOG_SET_STATUS, log, u8::from(!enabled)]
     }
 }
 
@@ -163,10 +188,36 @@ mod tests {
     }
 
     #[test]
-    fn encodes_the_log_switch() {
+    fn encodes_the_log_switches() {
         // SetLogStatusTimeSeriesOperationLog: command C4, type 01, EnableDisable (ENABLE = 00).
-        assert_eq!(v2::watch_log(true), [0xC4, 0x01, 0x00]);
-        assert_eq!(v2::watch_log(false), [0xC4, 0x01, 0x01]);
+        assert_eq!(v2::watch_log(Log::Operation, true), [0xC4, 0x01, 0x00]);
+        assert_eq!(v2::watch_log(Log::Operation, false), [0xC4, 0x01, 0x01]);
+        // SetLogStatusActionLog: the same with type 00.
+        assert_eq!(v2::watch_log(Log::Action, true), [0xC4, 0x00, 0x00]);
+        assert_eq!(v2::watch_log(Log::Action, false), [0xC4, 0x00, 0x01]);
+    }
+
+    #[test]
+    fn decodes_action_log_messages() {
+        // Synthetic, in the field order of NotifyLogParamActionLog: command C9, type 00,
+        // then a string with a big-endian 16-bit length. Longer than one length byte can say.
+        let message = format!("{{\"key\":\"{}\"}}", "x".repeat(300));
+        let length = u16::try_from(message.len()).unwrap().to_be_bytes();
+        let good = [&[0xC9, 0x00][..], &length, message.as_bytes()].concat();
+        assert_eq!(action_log(&t1(good.clone())), Some(message));
+        assert_eq!(
+            action_log(&t1([0xC9, 0x00, 0x00, 0x00])),
+            Some(String::new())
+        );
+
+        // Cut short, bytes left over, no length, not text, the other log and the other table.
+        assert_eq!(action_log(&t1(&good[..good.len() - 1])), None);
+        assert_eq!(action_log(&t1([&good[..], b"}"].concat())), None);
+        assert_eq!(action_log(&t1([0xC9, 0x00, 0x00])), None);
+        assert_eq!(action_log(&t1([0xC9, 0x00, 0x00, 0x01, 0xFF])), None);
+        assert_eq!(action_log(&t1([0xC9, 0x01, 0x00, 0x00])), None);
+        let table_two = Frame::new(DataType::DataMdrNo2, 0, good);
+        assert_eq!(action_log(&table_two), None);
     }
 
     #[test]

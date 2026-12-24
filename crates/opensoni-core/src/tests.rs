@@ -453,6 +453,8 @@ mod sound {
 }
 
 mod events {
+    use opensoni_proto::events::Log;
+
     use super::*;
 
     async fn emulate(fixture: &str) -> (Device<tokio::io::DuplexStream>, fake::EmulatorHandle) {
@@ -482,7 +484,7 @@ mod events {
     async fn follows_the_headphones_coming_off_and_going_back_on() {
         let (device, fake) = emulate(XM5_FIXTURE).await;
         assert_eq!(device.state().borrow().worn, None);
-        device.watch_log(true).await.unwrap();
+        device.watch_log(Log::Operation, true).await.unwrap();
         let request = fake.received().last().unwrap().clone();
         assert_eq!(request.data_type, DataType::DataMdr);
         assert_eq!(request.payload, [0xC4, 0x01, 0x00]);
@@ -517,15 +519,40 @@ mod events {
         let (device, fake) =
             emulate("0c 0000 0100030020160000\n0c 0600 070000\n0e 0600 070000").await;
         let sent = fake.received().len();
-        assert!(matches!(
-            device.watch_log(true).await,
-            Err(CoreError::NotOffered(_))
-        ));
+        for log in [Log::Action, Log::Operation] {
+            assert!(matches!(
+                device.watch_log(log, true).await,
+                Err(CoreError::NotOffered(_))
+            ));
+        }
         assert!(matches!(
             device.read_sound_pressure().await,
             Err(CoreError::NotOffered(_))
         ));
         assert_eq!(fake.received().len(), sent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_log_has_its_own_function() {
+        // Made-up headphones that keep only one of the logs: C1 is the action log, C2 the
+        // operation log.
+        for (function, kept, other, switch) in [
+            ("c1", Log::Action, Log::Operation, [0xC4, 0x00, 0x00]),
+            ("c2", Log::Operation, Log::Action, [0xC4, 0x01, 0x00]),
+        ] {
+            let fixture = format!("0c 0000 0100030020160001\n0c 0600 070001{function}ff");
+            let (device, fake) = emulate(&fixture).await;
+            device.watch_log(kept, true).await.unwrap();
+            assert_eq!(fake.received().last().unwrap().payload, switch);
+            let sent = fake.received().len();
+            let refused = device.watch_log(other, true).await.unwrap_err();
+            let name = match other {
+                Log::Action => "these headphones don't offer an action log",
+                Log::Operation => "these headphones don't offer an operation log",
+            };
+            assert_eq!(refused.to_string(), name);
+            assert_eq!(fake.received().len(), sent);
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -2,6 +2,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod behaviour;
+#[cfg(all(target_os = "linux", feature = "bluez"))]
+mod frames;
 mod link;
 mod print;
 
@@ -167,7 +169,12 @@ enum Command {
         device: Option<String>,
     },
     /// Print every frame the headphones send, as hex, until interrupted (for protocol research).
+    ///
+    /// Needs the headphones to itself, so quit the OpenSoni app first.
     Frames {
+        /// Also have the headphones send the logs they keep of what happens to them.
+        #[arg(long)]
+        logs: bool,
         /// Bluetooth address. Defaults to the first connected device.
         #[arg(long)]
         device: Option<String>,
@@ -337,7 +344,7 @@ async fn main() -> Result<()> {
             let action = behaviour::Action::VoiceGuidance(state.map(Toggle::on));
             behaviour::run(device, action).await
         }
-        Command::Frames { device } => frames(device).await,
+        Command::Frames { logs, device } => frames(device, logs).await,
         Command::Demo => demo().await,
     }
 }
@@ -475,39 +482,20 @@ async fn set_noise(noise: Noise, address: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// Prints every frame the headphones send after the handshake.
 #[cfg(all(target_os = "linux", feature = "bluez"))]
-async fn frames(address: Option<String>) -> Result<()> {
-    let link = Link::open(address).await?;
-    let Link::Direct(direct) = link else {
+async fn frames(address: Option<String>, logs: bool) -> Result<()> {
+    let Link::Direct(direct) = Link::open(address).await? else {
         bail!("the OpenSoni app holds the headphones; quit it to capture raw frames")
     };
-    let mut frames = direct.device.frames();
-    direct.device.initialize().await?;
+    let mut recording = frames::Recording::start(&direct.device, logs).await?;
     eprintln!("Listening to {}; press Ctrl+C to stop.", direct.info.name);
     loop {
-        match frames.recv().await {
-            Ok(frame) => {
-                let table = match frame.data_type {
-                    opensoni_proto::DataType::DataMdr => "T1".to_owned(),
-                    opensoni_proto::DataType::DataMdrNo2 => "T2".to_owned(),
-                    other => format!("{other:?}"),
-                };
-                let bytes: Vec<String> = frame.payload.iter().map(|b| format!("{b:02x}")).collect();
-                println!("{table} {}", bytes.join(" "));
-            }
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                eprintln!("(skipped {skipped} frames)");
-            }
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                bail!("headphones disconnected")
-            }
-        }
+        println!("{}", recording.next().await?);
     }
 }
 
 #[cfg(not(all(target_os = "linux", feature = "bluez")))]
-async fn frames(_address: Option<String>) -> Result<()> {
+async fn frames(_address: Option<String>, _logs: bool) -> Result<()> {
     bail!("talking to real headphones only works on Linux for now")
 }
 

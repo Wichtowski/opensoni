@@ -5,6 +5,7 @@ use opensoni_core::{Applied, CoreError, Device};
 use opensoni_ipc::status::{Connection, DeviceStatus, Mode};
 use opensoni_ipc::{Outcome, Status};
 use opensoni_proto::command::{NoiseMode, NoiseStatus};
+use opensoni_proto::events::Log;
 use opensoni_transport::Transport;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -141,7 +142,10 @@ pub async fn run<T: Transport>(device: &Device<T>, ask: Ask) -> Result<Applied, 
             .respond_alert(false)
             .await
             .map(|()| Applied::Confirmed),
-        Ask::WatchLog => device.watch_log(true).await.map(|()| Applied::Confirmed),
+        Ask::WatchLog => device
+            .watch_log(Log::Operation, true)
+            .await
+            .map(|()| Applied::Confirmed),
         Ask::ReadSoundPressure => device
             .read_sound_pressure()
             .await
