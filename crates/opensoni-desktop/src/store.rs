@@ -7,27 +7,20 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Reads a file, or the default when there is none. A file that can't be read as
-/// `T` moves aside instead of being overwritten later, and the message says so.
+/// Reads a file, or the default when there is none. A file that can't be read moves
+/// aside instead of being overwritten later, and the message says so.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
-    let problem = match std::fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(value) => return (value, None),
-            Err(error) => {
-                let aside = beside(path, "broken");
-                match std::fs::rename(path, &aside) {
-                    Ok(()) => format!(
-                        "Could not read {}: {error}. It is now {}",
-                        path.display(),
-                        aside.display()
-                    ),
-                    Err(_) => format!("Could not read {}: {error}", path.display()),
-                }
-            }
-        },
+    let read = std::fs::read(path).and_then(|bytes| Ok(serde_json::from_slice(&bytes)?));
+    let error = match read {
+        Ok(value) => return (value, None),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return (T::default(), None),
-        Err(error) => format!("Could not read {}: {error}", path.display()),
+        Err(error) => error,
     };
+    let mut problem = format!("Could not read {}: {error}", path.display());
+    let aside = beside(path, "broken");
+    if std::fs::rename(path, &aside).is_ok() {
+        problem += &format!(". It is now {}", aside.display());
+    }
     (T::default(), Some(problem))
 }
 
@@ -125,6 +118,21 @@ pub(crate) mod tests {
         save(&path, &config).unwrap();
         let kept = std::fs::read_to_string(dir.0.join("automation.json.broken")).unwrap();
         assert_eq!(kept, typed);
+    }
+
+    /// Such as a file that belongs to another user. A directory can't be read by
+    /// anyone, not even by root.
+    #[test]
+    fn what_cannot_be_read_is_not_overwritten_either() {
+        let dir = TempDir::new("store-unreadable");
+        let path = dir.0.join("listening.json");
+        std::fs::create_dir(&path).unwrap();
+        let (config, problem) = load::<Config>(&path);
+        assert_eq!(config, Config::default());
+        let problem = problem.unwrap();
+        assert!(problem.contains("listening.json.broken"), "{problem}");
+        assert!(dir.0.join("listening.json.broken").is_dir());
+        save(&path, &config).unwrap();
     }
 
     #[test]
