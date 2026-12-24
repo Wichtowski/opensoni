@@ -47,7 +47,7 @@ fn config() -> Config {
                 app(GAME, Some(Noise::NoiseCancelling), None),
             ],
         },
-        call_profile: CallProfile::default(),
+        ..Config::default()
     }
 }
 

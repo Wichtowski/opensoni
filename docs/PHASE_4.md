@@ -33,8 +33,8 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Per-app profiles | tested on fake (demo app under X11) | `opensoni-desktop` crate and the Automation page. Settings in `~/.config/opensoni/automation.json`; what still has to be put back on the headphones in `~/.local/state/opensoni/restore.json`, so a crash is repaired at the next connection. |
 | Call profile | tested on fake (demo app and a private PipeWire) | Microphone use comes from `pw-dump --monitor`; level meters, recordings of the output and PipeWire's own filters don't count. Starts with noise cancelling and the Speech preset. |
 | Gesture actions | not started | Quick Access investigation needs the headphones. |
-| Speak-to-Chat event | not started | Depends on whether the XM5 reports triggering (Phase 3 finding pending). |
-| Wear-based media control | not started | TODO(protocol): wear events. |
+| Speak-to-Chat event | tested on fake | `speak_to_chat.active` in `status --json --watch` and the socket API. The message (T1 `F5 0C`) comes from the reference; TODO(protocol): record it from an XM5. |
+| Wear-based media control | tested on fake (demo app and made-up media players) | "Pause when taken off" on the Automation page. Uses the operation log the XM5 advertises (T1 `C2`). Its wear entries were only seen on an XM6 so far; TODO(protocol): record them from an XM5. Music on the speakers plays on where PipeWire can tell. |
 | Listening log | not started | TODO(protocol): safe-listening data. |
 
 ## Process model (decided)

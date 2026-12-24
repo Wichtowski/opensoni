@@ -172,6 +172,7 @@ impl Panel {
             problems,
             self.app_profile_rows(cx),
             self.call_profile_rows(cx),
+            self.wear_rows(cx),
         ]
     }
 
@@ -250,6 +251,34 @@ impl Panel {
             );
         }
         rows
+    }
+
+    fn wear_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let ui = &self.automation;
+        let on = ui.config.pause_when_taken_off;
+        let headphones = self.snapshot.as_ref();
+        let problem = if headphones.is_some_and(|state| !state.reports_wear()) {
+            Some("These headphones don't report being taken off")
+        } else {
+            ui.view.wear_problem.as_deref()
+        };
+        let explanation = match headphones.map(|state| state.worn) {
+            Some(Some(true)) if on => "On. You're wearing the headphones",
+            Some(Some(false)) if on => "On. The headphones are off",
+            Some(None) if on => {
+                "On, but the headphones haven't reported anything yet. Take them off once to try it"
+            }
+            _ => "Pause media when the headphones come off, and resume when they're back on",
+        };
+        vec![feature(
+            "pause-when-taken-off",
+            "Pause when taken off",
+            explanation,
+            problem,
+            on,
+            |config| config.pause_when_taken_off ^= true,
+            cx,
+        )]
     }
 
     /// Recently used apps to make a profile for, since the window has no text input.

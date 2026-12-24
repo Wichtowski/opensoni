@@ -14,7 +14,7 @@ use crate::foreground::{self, Source};
 use crate::headphones::{Ask, Headphones};
 use crate::pipewire::{self, Sound};
 use crate::profiles::{Active, Change, Engine, Restore, Written};
-use crate::store;
+use crate::{media, store, wear};
 
 /// How many recently focused apps to offer for a new profile.
 const RECENT_APPS: usize = 8;
@@ -41,6 +41,8 @@ pub struct View {
     pub recording: Vec<String>,
     /// Why nobody knows what records or plays.
     pub sound_problem: Option<String>,
+    /// Why taking the headphones off doesn't pause anything.
+    pub wear_problem: Option<String>,
 }
 
 /// What the app hands over to start automation.
@@ -117,10 +119,17 @@ async fn run(
     quit: watch::Receiver<bool>,
 ) {
     let (focus, focus_changes) = mpsc::unbounded_channel();
-    let (sound, sound_changes) = watch::channel(Sound::default());
+    let (sound, sound_changes) = watch::channel(None);
+    let wear = wear::run(
+        &setup.headphones,
+        config.clone(),
+        sound_changes.clone(),
+        media::Session,
+        |problem| view.send_modify(|view| view.wear_problem = problem),
+    );
     let profiles = run_profiles(
         ProfileInputs {
-            headphones: setup.headphones,
+            headphones: setup.headphones.clone(),
             config: config.clone(),
             focus: focus_changes,
             sound: sound_changes,
@@ -133,7 +142,8 @@ async fn run(
     tokio::select! {
         () = profiles => {}
         () = watch_focus(config.clone(), focus, &view) => {}
-        () = watch_sound(config, &sound, &view) => {}
+        () = watch_sound(config.clone(), &sound, &view) => {}
+        () = wear => {}
     }
 }
 
@@ -164,15 +174,15 @@ async fn watch_focus(
 /// Follows what records and plays while a feature needs to know.
 async fn watch_sound(
     config: watch::Receiver<Config>,
-    sound: &watch::Sender<Sound>,
+    sound: &watch::Sender<Option<Sound>>,
     view: &watch::Sender<View>,
 ) {
     /// Nobody knows any more, so nothing may depend on the last report.
-    struct Forget<'a>(&'a watch::Sender<Sound>);
+    struct Forget<'a>(&'a watch::Sender<Option<Sound>>);
 
     impl Drop for Forget<'_> {
         fn drop(&mut self) {
-            self.0.send_replace(Sound::default());
+            self.0.send_replace(None);
         }
     }
 
@@ -182,7 +192,7 @@ async fn watch_sound(
     };
     supervise(
         config,
-        |config| config.call_profile.enabled,
+        |config| config.call_profile.enabled || config.pause_when_taken_off,
         async || Ok(()),
         watcher,
         |problem| view.send_modify(|view| view.sound_problem = problem),
@@ -254,7 +264,7 @@ pub struct ProfileInputs {
     pub config: watch::Receiver<Config>,
     /// The app whose window has the focus, after every change.
     pub focus: mpsc::UnboundedReceiver<Option<String>>,
-    pub sound: watch::Receiver<Sound>,
+    pub sound: watch::Receiver<Option<Sound>>,
     /// Turns `true` when the app is about to quit.
     pub quit: watch::Receiver<bool>,
     /// Where to note what still has to be put back.
@@ -284,8 +294,12 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
         saved.clone(),
         own_window,
     );
+    let recording = |sound: &Option<Sound>| {
+        let sound = sound.as_ref();
+        sound.map_or_else(Vec::new, |sound| sound.recording.clone())
+    };
     engine.microphone(
-        !sound.borrow_and_update().recording.is_empty(),
+        !recording(&sound.borrow_and_update()).is_empty(),
         Instant::now(),
     );
 
@@ -321,11 +335,11 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
             };
         }
         let foreground = engine.foreground().map(str::to_owned);
-        let recording = sound.borrow().recording.clone();
+        let recorders = recording(&sound.borrow());
         view.send_if_modified(|view| {
             let before = view.clone();
             view.active = active.clone();
-            view.recording = recording;
+            view.recording = recorders;
             view.profile_problem = problems
                 .iter()
                 .map(|(setting, problem)| format!("The {setting} wasn't changed: {problem}"))
@@ -347,8 +361,8 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
             Ok(()) = config.changed() => engine.configure(config.borrow_and_update().clone()),
             Some(app) = focus.recv() => engine.focus(app, Instant::now()),
             Ok(()) = sound.changed() => {
-                let recording = !sound.borrow_and_update().recording.is_empty();
-                engine.microphone(recording, Instant::now());
+                let recorders = recording(&sound.borrow_and_update());
+                engine.microphone(!recorders.is_empty(), Instant::now());
             }
             // Also when the app is gone without a word.
             _ = quit.changed() => {

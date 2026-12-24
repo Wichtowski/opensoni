@@ -9,9 +9,13 @@ mod bus;
 pub mod config;
 pub mod foreground;
 pub mod headphones;
+mod media;
 pub mod pipewire;
 pub mod profiles;
 pub mod store;
+mod wear;
 
 #[cfg(test)]
 mod private_bus;
+#[cfg(test)]
+mod testing;

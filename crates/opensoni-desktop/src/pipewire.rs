@@ -8,7 +8,8 @@ use std::process::{Child, Command, Stdio};
 use serde_json::{Deserializer, Value};
 use tokio::sync::{mpsc, watch};
 
-/// What is going on with sound right now.
+/// What is going on with sound right now. `Option<Sound>` elsewhere means that
+/// nobody may know.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sound {
     /// The apps that record from a microphone.
@@ -17,14 +18,23 @@ pub struct Sound {
     pub playing: Vec<String>,
 }
 
+impl Sound {
+    /// Whether something plays to the headphones with this address.
+    pub fn plays_to(&self, address: &str) -> bool {
+        self.playing
+            .iter()
+            .any(|playing| playing.eq_ignore_ascii_case(address))
+    }
+}
+
 /// Reports what is going on until that stops working, and returns the reason.
-pub async fn follow(sound: &watch::Sender<Sound>) -> String {
+pub async fn follow(sound: &watch::Sender<Option<Sound>>) -> String {
     let mut command = Command::new("pw-dump");
     command.arg("--monitor");
     follow_command(command, sound).await
 }
 
-async fn follow_command(mut command: Command, sound: &watch::Sender<Sound>) -> String {
+async fn follow_command(mut command: Command, sound: &watch::Sender<Option<Sound>>) -> String {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -59,11 +69,7 @@ async fn follow_command(mut command: Command, sound: &watch::Sender<Sound>) -> S
         return format!("pw-dump: {error}");
     }
     while let Some(latest) = changes.recv().await {
-        sound.send_if_modified(|sound| {
-            let changed = *sound != latest;
-            *sound = latest;
-            changed
-        });
+        sound.send_if_modified(|sound| sound.replace(latest.clone()).as_ref() != Some(&latest));
     }
     "PipeWire isn't running".into()
 }
@@ -226,18 +232,23 @@ mod tests {
     /// Prints a recording stream named after the process that prints it.
     const RECORD: &str = r#"echo '[{"id": 1, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Stream/Input/Audio", "application.name": "pid '$$'"}}}]'"#;
 
-    async fn wait_for(updates: &mut watch::Receiver<Sound>, recording: bool) -> Sound {
-        let change = updates.wait_for(|sound| sound.recording.is_empty() != recording);
-        tokio::time::timeout(Duration::from_secs(5), change)
+    async fn wait_for(updates: &mut watch::Receiver<Option<Sound>>, recording: bool) -> Sound {
+        let change = updates.wait_for(|sound| {
+            sound
+                .as_ref()
+                .is_some_and(|sound| sound.recording.is_empty() != recording)
+        });
+        let sound = tokio::time::timeout(Duration::from_secs(5), change)
             .await
             .expect("no update")
             .unwrap()
-            .clone()
+            .clone();
+        sound.unwrap()
     }
 
     #[tokio::test]
     async fn reports_changes_as_they_come() {
-        let (sound, mut updates) = watch::channel(Sound::default());
+        let (sound, mut updates) = watch::channel(None);
         let program = script(&format!(
             r#"{RECORD}; sleep 0.3; echo '[{{"id": 1, "info": null}}]'; sleep 0.3"#
         ));
@@ -251,7 +262,7 @@ mod tests {
 
     #[tokio::test]
     async fn stops_the_program_when_nobody_needs_it() {
-        let (sound, mut updates) = watch::channel(Sound::default());
+        let (sound, mut updates) = watch::channel(None);
         let program = script(&format!("{RECORD}; exec sleep 60"));
         let recording = tokio::select! {
             reason = follow_command(program, &sound) => panic!("{reason}"),
@@ -263,7 +274,7 @@ mod tests {
 
     #[tokio::test]
     async fn says_what_to_install() {
-        let (sound, _) = watch::channel(Sound::default());
+        let (sound, _) = watch::channel(None);
         let reason = follow_command(Command::new("no-such-pw-dump"), &sound).await;
         assert!(reason.contains("pw-dump"), "{reason}");
         assert!(reason.contains("install"), "{reason}");

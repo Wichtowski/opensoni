@@ -5,69 +5,30 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use opensoni_core::Device;
 use opensoni_ipc::status::Mode;
-use opensoni_ipc::{Noise, Outcome, Status};
-use opensoni_proto::{DataType, ProtocolVersion};
-use opensoni_transport::DeviceInfo;
-use opensoni_transport::fake::{self, EmulatorHandle, XM5_FIXTURE};
-use tokio::io::DuplexStream;
+use opensoni_ipc::{Noise, Status};
+use opensoni_proto::DataType;
+use opensoni_transport::fake::{EmulatorHandle, XM5_FIXTURE};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::*;
 use crate::config::{AppProfile, AppProfiles, Settings};
-use crate::headphones::{self, Request};
 use crate::profiles::Restore;
 use crate::store::{self, tests::TempDir};
+use crate::testing::{ADDRESS, Owner, Running, wait};
 
-const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
 const OPENSONI: &str = "io.github.opensoni";
 const MEETING: &str = "us.zoom.Zoom";
 const SPEECH: u8 = 0x17;
 /// What the captured XM5 was set to: ambient sound at 20 and a custom preset.
 const ORIGINAL: (Mode, u8, u8) = (Mode::Ambient, 20, 0xA2);
 
-/// Does what the app's device thread does: publishes the status and runs requests.
-async fn serve(
-    device: Device<DuplexStream>,
-    status: watch::Sender<Status>,
-    mut requests: mpsc::Receiver<Request>,
-) {
-    let info = DeviceInfo {
-        address: ADDRESS.into(),
-        name: "WH-1000XM5".into(),
-        version: ProtocolVersion::V2,
-        connected: true,
-    };
-    device.initialize().await.unwrap();
-    let mut states = device.state();
-    loop {
-        status.send_replace(Status::connected(&info, &states.borrow_and_update()));
-        tokio::select! {
-            request = requests.recv() => {
-                let Some(request) = request else { return };
-                assert_eq!(request.address, ADDRESS);
-                let result = headphones::run(&device, request.ask).await;
-                status.send_replace(Status::connected(&info, &states.borrow_and_update()));
-                let _ = request
-                    .reply
-                    .send(result.map(Outcome::from).map_err(|error| error.to_string()));
-            }
-            changed = states.changed() => {
-                if changed.is_err() {
-                    return;
-                }
-            }
-        }
-    }
-}
-
 struct Bench {
     fake: EmulatorHandle,
     status: watch::Receiver<Status>,
     focus: mpsc::UnboundedSender<Option<String>>,
-    sound: watch::Sender<Sound>,
+    sound: watch::Sender<Option<Sound>>,
     config: watch::Sender<Config>,
     quit: watch::Sender<bool>,
     view: watch::Receiver<View>,
@@ -80,22 +41,16 @@ impl Bench {
     async fn new(name: &str, fixture: &str, config: Config) -> Self {
         let dir = TempDir::new(name);
         let restore_file = dir.0.join("restore.json");
-        let (host, fake) = fake::spawn_emulator(fixture).unwrap();
-        let (status, mut updates) = watch::channel(Status::searching("Looking"));
-        let (requests, inbox) = mpsc::channel(4);
-        tokio::spawn(serve(Device::new(host, ProtocolVersion::V2), status, inbox));
-        updates.wait_for(|s| s.device.is_some()).await.unwrap();
+        let owner = Owner::new();
+        let fake = owner.connect(fixture).await;
 
         let (focus, focus_events) = mpsc::unbounded_channel();
-        let (sound, sound_changes) = watch::channel(Sound::default());
+        let (sound, sound_changes) = watch::channel(None);
         let (config, config_updates) = watch::channel(config);
         let (quit, quitting) = watch::channel(false);
         let (view, view_updates) = watch::channel(View::default());
         let inputs = ProfileInputs {
-            headphones: Headphones {
-                status: updates.clone(),
-                requests,
-            },
+            headphones: owner.headphones.clone(),
             config: config_updates,
             focus: focus_events,
             sound: sound_changes,
@@ -105,7 +60,7 @@ impl Bench {
         let profiles = tokio::spawn(run_profiles(inputs, OPENSONI, view));
         Self {
             fake,
-            status: updates,
+            status: owner.headphones.status.clone(),
             focus,
             sound,
             config,
@@ -124,7 +79,8 @@ impl Bench {
     /// The apps that record from a microphone now.
     fn record(&self, apps: &[&str]) {
         let recording = apps.iter().map(|app| app.to_string()).collect();
-        self.sound.send_modify(|sound| sound.recording = recording);
+        let playing = Vec::new();
+        self.sound.send_replace(Some(Sound { recording, playing }));
     }
 
     /// The noise mode, its ambient level and the EQ preset.
@@ -146,11 +102,6 @@ impl Bench {
             .filter(|payload| matches!(payload.first(), Some(0x68 | 0x58)))
             .collect()
     }
-}
-
-/// Gives the tasks time to act. The clock is paused, so this is instant.
-async fn wait(seconds: u64) {
-    tokio::time::sleep(Duration::from_secs(seconds)).await;
 }
 
 fn meeting_profile() -> Config {
@@ -182,11 +133,11 @@ async fn a_focused_app_gets_its_profile_and_gives_everything_back() {
         bench.focus(app);
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
-    wait(2).await;
+    wait(2.0).await;
     assert_eq!(bench.writes(), Vec::<Vec<u8>>::new());
 
     bench.focus(MEETING);
-    wait(3).await;
+    wait(3.0).await;
     assert_eq!(bench.sound(), (Mode::Ambient, 12, SPEECH));
     assert_eq!(
         bench.view.borrow_and_update().active,
@@ -197,7 +148,7 @@ async fn a_focused_app_gets_its_profile_and_gives_everything_back() {
     assert!(saved.contains_key(ADDRESS));
 
     bench.focus("firefox");
-    wait(3).await;
+    wait(3.0).await;
     assert_eq!(bench.sound(), ORIGINAL);
     let view = bench.view.borrow_and_update().clone();
     assert_eq!(view.active, None);
@@ -213,19 +164,19 @@ async fn a_focused_app_gets_its_profile_and_gives_everything_back() {
 async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
     let bench = Bench::new("call", XM5_FIXTURE, Config::default()).await;
     bench.record(&["Zoom"]);
-    wait(3).await;
+    wait(3.0).await;
     assert_eq!(bench.sound(), ORIGINAL, "the call profile is opt-in");
 
     bench
         .config
         .send_modify(|config| config.call_profile.enabled = true);
-    wait(3).await;
+    wait(3.0).await;
     assert_eq!(bench.sound(), (Mode::NoiseCancelling, 20, SPEECH));
     let view = bench.view.borrow().clone();
     assert_eq!(view.active, Some(Active::Call));
     assert_eq!(view.recording, ["Zoom"]);
     bench.record(&[]);
-    wait(5).await;
+    wait(5.0).await;
     assert_eq!(bench.sound(), ORIGINAL);
     assert_eq!(bench.view.borrow().recording, [""; 0]);
 }
@@ -234,7 +185,7 @@ async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
 async fn quitting_puts_everything_back_first() {
     let mut bench = Bench::new("quit", XM5_FIXTURE, meeting_profile()).await;
     bench.focus(MEETING);
-    wait(3).await;
+    wait(3.0).await;
     assert_eq!(bench.sound(), (Mode::Ambient, 12, SPEECH));
     bench.quit.send_replace(true);
     (&mut bench.profiles).await.unwrap();
@@ -259,7 +210,7 @@ async fn a_question_from_the_headphones_is_declined() {
         DataType::DataMdr,
         [0x59, 0x00, 0xA2, 0x06, 0x13, 0x0A, 0x0A, 0x0C, 0x0E, 0x10],
     );
-    wait(1).await;
+    wait(1.0).await;
     assert_eq!(bench.sound(), ORIGINAL);
     bench.focus(MEETING);
     // Answer the EQ write with a question instead of a confirmation.
@@ -279,7 +230,7 @@ async fn a_question_from_the_headphones_is_declined() {
     bench
         .fake
         .notify(DataType::DataMdr, [0x99, 0x00, 0x08, 0x01]);
-    wait(10).await;
+    wait(10.0).await;
     let answers: Vec<_> = bench
         .fake
         .received()
@@ -294,15 +245,6 @@ async fn a_question_from_the_headphones_is_declined() {
     assert_eq!(bench.writes().len(), 1);
 }
 
-/// Notes when it ends, however that happens.
-struct Running<'a>(&'a RefCell<Vec<String>>);
-
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        self.0.borrow_mut().push("stopped".into());
-    }
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_watcher_runs_only_while_a_feature_needs_it() {
     let (config, updates) = watch::channel(Config::default());
@@ -310,7 +252,7 @@ async fn a_watcher_runs_only_while_a_feature_needs_it() {
     let watcher = async || {
         log.borrow_mut().push("started".to_owned());
         let _running = Running(&log);
-        wait(60).await;
+        wait(60.0).await;
         "it broke".to_owned()
     };
     let problem = |problem: Option<String>| {
@@ -318,18 +260,18 @@ async fn a_watcher_runs_only_while_a_feature_needs_it() {
             .push(problem.unwrap_or_else(|| "no problem".into()));
     };
     let script = async {
-        wait(100).await;
+        wait(100.0).await;
         assert_eq!(log.take(), ["no problem"]);
         config.send_modify(|config| config.app_profiles.enabled = true);
-        wait(61).await;
+        wait(61.0).await;
         assert_eq!(log.take(), ["started", "no problem", "stopped", "it broke"]);
         // It gets another chance, but not right away.
-        wait(20).await;
+        wait(20.0).await;
         assert!(log.borrow().is_empty(), "{log:?}");
-        wait(15).await;
+        wait(15.0).await;
         assert_eq!(log.take(), ["started", "no problem"]);
         config.send_modify(|config| config.app_profiles.enabled = false);
-        wait(200).await;
+        wait(200.0).await;
         assert_eq!(log.take(), ["stopped", "no problem"]);
     };
     let needed = |config: &Config| config.app_profiles.enabled;
@@ -354,7 +296,7 @@ async fn a_watcher_that_never_works_keeps_its_reason() {
         () = supervise(updates, |_| true, async || Ok(()), watcher, |problem| problems.borrow_mut().push(problem)) => {
             panic!("the supervisor ended");
         }
-        () = wait(70) => {}
+        () = wait(70.0) => {}
     }
     let problems = problems.take();
     assert_eq!(problems.len(), 3, "{problems:?}");
@@ -370,14 +312,14 @@ async fn a_feature_that_failed_can_be_turned_on_again() {
     let possible = RefCell::new(Err("no such desktop".to_owned()));
     let watcher = async || "it broke".to_owned();
     let script = async {
-        wait(1).await;
+        wait(1.0).await;
         assert_eq!(shown.borrow().as_deref(), Some("no such desktop"));
         *possible.borrow_mut() = Ok(());
         config.send_modify(|config| config.app_profiles.enabled = true);
-        wait(1).await;
+        wait(1.0).await;
         assert_eq!(shown.borrow().as_deref(), Some("it broke"));
         config.send_modify(|config| config.app_profiles.enabled = false);
-        wait(1).await;
+        wait(1.0).await;
         assert_eq!(*shown.borrow(), None);
     };
     let needed = |config: &Config| config.app_profiles.enabled;

@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     pub app_profiles: AppProfiles,
     pub call_profile: CallProfile,
+    /// Pauses media players when the headphones come off, and resumes them.
+    pub pause_when_taken_off: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
