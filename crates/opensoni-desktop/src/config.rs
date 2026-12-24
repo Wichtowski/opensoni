@@ -14,6 +14,8 @@ pub struct Config {
     /// Pauses media players when the headphones come off, and resumes them.
     pub pause_when_taken_off: bool,
     pub gestures: Gestures,
+    /// Notes how long and how loud the user listens.
+    pub listening_log: bool,
 }
 
 impl Config {

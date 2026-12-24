@@ -61,10 +61,10 @@ pub struct DeviceStatus {
     pub voice_guidance: Option<bool>,
     pub paired_devices: Option<PairedDevices>,
     /// Whether the headphones are on your head. `None` until they report a change,
-    /// which they only do while the app asks for it (see "Pause when taken off").
+    /// which they only do after "Pause when taken off" or the listening log asked.
     pub worn: Option<bool>,
-    /// Loudness of playback in dB at the last reading. `None` while nothing plays,
-    /// or when the app isn't reading it.
+    /// Loudness of playback in dB at the last reading, which the listening log takes
+    /// about once a minute. `None` when nothing played then.
     pub sound_pressure: Option<u8>,
     /// A question the headphones wait on, such as after a priority change.
     pub alert: Option<String>,

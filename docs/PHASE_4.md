@@ -35,7 +35,7 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Gesture actions | media keys tested on fake (demo app, a made-up BlueZ and media players) | "Gestures" on the Automation page, for every app or a single one; see [Gesture actions](#gesture-actions). Not yet tried with a real BlueZ. Quick Access as a button is TODO(protocol) and needs the headphones. |
 | Speak-to-Chat event | tested on fake | `speak_to_chat.active` in `status --json --watch` and the socket API. The message (T1 `F5 0C`) comes from the reference; TODO(protocol): record it from an XM5. |
 | Wear-based media control | tested on fake (demo app and made-up media players) | "Pause when taken off" on the Automation page. Uses the operation log the XM5 advertises (T1 `C2`). Its wear entries were only seen on an XM6 so far; TODO(protocol): record them from an XM5. Music on the speakers plays on where PipeWire can tell. |
-| Listening log | not started | TODO(protocol): safe-listening data. |
+| Listening log | tested on fake (demo app and a private PipeWire) | "Listening log" on the Automation page. One entry per day in `~/.local/share/opensoni/listening.json`, readable only by the user. Time counts while an app plays to the headphones, unless they reported being taken off. Loudness is read once a minute if the headphones advertise it (T2 `5A`). The XM5 does, but TODO(protocol): record its answer. |
 
 ## Process model (decided)
 

@@ -11,6 +11,7 @@ use tokio::time::Instant;
 use crate::config::{Config, Gesture};
 use crate::foreground::{self, Source};
 use crate::headphones::Headphones;
+use crate::listening::{self, Diary, Log};
 use crate::pipewire::{self, Sound};
 use crate::profiles::{Active, Change, Engine, Restore};
 use crate::{gestures, media, store, wear};
@@ -26,7 +27,7 @@ const WORKS_AFTER: Duration = Duration::from_secs(2);
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// What the app shows about automation.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
     /// The profile in charge.
     pub active: Option<Active>,
@@ -50,6 +51,10 @@ pub struct View {
     pub gesture_problem: Option<String>,
     /// Whether `mpris-proxy` runs, which may get all gestures before OpenSoni does.
     pub gesture_rival: bool,
+    /// How much the user listened, day by day. Also there while the log is off.
+    pub listening: Log,
+    /// Why the listening log isn't saved.
+    pub listening_problem: Option<String>,
 }
 
 /// What the app hands over to start automation.
@@ -60,12 +65,16 @@ pub struct Setup {
     pub own_window: &'static str,
     /// Where to note what still has to be put back on the headphones.
     pub restore_file: Option<PathBuf>,
+    /// Where to keep the listening log.
+    pub listening_file: Option<PathBuf>,
 }
 
 /// The app's side: settings go in, and what to show comes out.
 pub struct Link {
     pub config: watch::Sender<Config>,
     pub view: watch::Receiver<View>,
+    /// Empties the listening log.
+    pub clear_listening: mpsc::UnboundedSender<()>,
 }
 
 /// The automation thread, for as long as the app runs.
@@ -78,10 +87,12 @@ impl Automation {
     pub fn start(setup: Setup) -> io::Result<(Self, Link)> {
         let (config, config_updates) = watch::channel(setup.config.clone());
         let (view, view_updates) = watch::channel(View::default());
-        let automation = Self::spawn(|quit| run(setup, config_updates, view, quit))?;
+        let (clear_listening, clear) = mpsc::unbounded_channel();
+        let automation = Self::spawn(|quit| run(setup, config_updates, clear, view, quit))?;
         let link = Link {
             config,
             view: view_updates,
+            clear_listening,
         };
         Ok((automation, link))
     }
@@ -122,6 +133,7 @@ impl Automation {
 async fn run(
     setup: Setup,
     config: watch::Receiver<Config>,
+    clear_listening: mpsc::UnboundedReceiver<()>,
     view: watch::Sender<View>,
     quit: watch::Receiver<bool>,
 ) {
@@ -135,6 +147,13 @@ async fn run(
         |problem| view.send_modify(|view| view.wear_problem = problem),
     );
     let gestures = gestures::run(&setup.headphones, config.clone(), &view);
+    let diary = Diary {
+        headphones: &setup.headphones,
+        sound: sound_changes.clone(),
+        file: setup.listening_file.as_deref(),
+        today: &listening::today,
+        view: &view,
+    };
     let profiles = run_profiles(
         ProfileInputs {
             headphones: setup.headphones.clone(),
@@ -153,6 +172,7 @@ async fn run(
         () = watch_sound(config.clone(), &sound, &view) => {}
         () = wear => {}
         () = gestures => {}
+        () = diary.keep(config.clone(), clear_listening) => {}
     }
 }
 
@@ -199,9 +219,12 @@ async fn watch_sound(
         let _forget = Forget(sound);
         pipewire::follow(sound).await
     };
+    let needed = |config: &Config| {
+        config.call_profile.enabled || config.pause_when_taken_off || config.listening_log
+    };
     supervise(
         config,
-        |config| config.call_profile.enabled || config.pause_when_taken_off,
+        needed,
         async || Ok(()),
         watcher,
         |problem| view.send_modify(|view| view.sound_problem = problem),

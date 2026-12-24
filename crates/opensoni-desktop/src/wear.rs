@@ -50,13 +50,14 @@ async fn follow(
     media: &impl Media,
     problem: impl Fn(Option<String>),
 ) {
-    if let Err(error) = headphones.ask(address, Ask::WatchLog).await {
-        problem(Some(error));
-        return std::future::pending().await;
-    }
-    tokio::time::sleep(OLD_NEWS).await;
+    let mut worn = match watch(headphones, address).await {
+        Ok(worn) => worn,
+        Err(error) => {
+            problem(Some(error));
+            return std::future::pending().await;
+        }
+    };
     let mut status = headphones.status.clone();
-    let mut worn = is_worn(&status.borrow_and_update());
     let mut paused = Vec::new();
     while status
         .wait_for(|status| is_worn(status) != worn)
@@ -79,7 +80,15 @@ async fn follow(
     }
 }
 
-fn is_worn(status: &Status) -> Option<bool> {
+/// Has the headphones report coming off and going back on. Returns what they say by
+/// now, which may be old. Whatever differs from it later is news.
+pub async fn watch(headphones: &Headphones, address: &str) -> Result<Option<bool>, String> {
+    headphones.ask(address, Ask::WatchLog).await?;
+    tokio::time::sleep(OLD_NEWS).await;
+    Ok(is_worn(&headphones.status.borrow()))
+}
+
+pub fn is_worn(status: &Status) -> Option<bool> {
     connected(status)?.worn
 }
 

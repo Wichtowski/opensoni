@@ -12,6 +12,7 @@ pub mod config;
 pub mod foreground;
 mod gestures;
 pub mod headphones;
+pub mod listening;
 mod media;
 mod microphone;
 pub mod pipewire;

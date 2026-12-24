@@ -20,6 +20,7 @@ use crate::prefs;
 use crate::theme;
 
 mod gestures;
+mod listening;
 
 const SETTINGS: &str = "automation.json";
 
@@ -30,6 +31,9 @@ pub struct AutomationUi {
     view: View,
     /// `None` when automation couldn't start.
     settings: Option<watch::Sender<Config>>,
+    clear_listening: Option<mpsc::UnboundedSender<()>>,
+    /// Whether to ask before the listening log gets cleared.
+    ask_to_clear: bool,
     /// What went wrong with the thread or the settings file.
     problem: Option<String>,
     updates: Option<Task<()>>,
@@ -62,6 +66,7 @@ pub fn start(
                 config: config.clone(),
                 own_window: crate::APP_ID,
                 restore_file: prefs::state_file("restore.json"),
+                listening_file: prefs::data_file("listening.json"),
             })
         });
     let (automation, link) = match started {
@@ -119,8 +124,14 @@ impl Panel {
             problem: page.problem,
             ..Default::default()
         };
-        if let Some(Link { config, mut view }) = page.link {
+        if let Some(link) = page.link {
+            let Link {
+                config,
+                mut view,
+                clear_listening,
+            } = link;
             ui.settings = Some(config);
+            ui.clear_listening = Some(clear_listening);
             ui.view = view.borrow_and_update().clone();
             ui.updates = Some(cx.spawn(async move |panel, cx| {
                 while view.changed().await.is_ok() {
@@ -176,6 +187,7 @@ impl Panel {
             self.call_profile_rows(cx),
             self.wear_rows(cx),
             self.gesture_rows(cx),
+            self.listening_rows(cx),
         ]
     }
 
@@ -464,7 +476,7 @@ fn feature(
 
 /// A line inside a profile: a label and its control, one below the other when
 /// there isn't enough room.
-fn small_row(label: &'static str, control: impl IntoElement) -> gpui::Div {
+fn small_row(label: impl Into<SharedString>, control: impl IntoElement) -> gpui::Div {
     div()
         .flex()
         .flex_wrap()
@@ -472,7 +484,7 @@ fn small_row(label: &'static str, control: impl IntoElement) -> gpui::Div {
         .justify_between()
         .gap_x_4()
         .gap_y_2()
-        .child(div().text_sm().child(label))
+        .child(div().text_sm().child(label.into()))
         .child(control)
 }
 

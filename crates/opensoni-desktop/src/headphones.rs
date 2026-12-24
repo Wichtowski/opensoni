@@ -19,6 +19,8 @@ pub enum Ask {
     Decline,
     /// Has them report being taken off, for as long as they stay connected.
     WatchLog,
+    /// Has them say how loud playback is, which ends up in their status.
+    ReadSoundPressure,
 }
 
 pub struct Request {
@@ -140,6 +142,10 @@ pub async fn run<T: Transport>(device: &Device<T>, ask: Ask) -> Result<Applied, 
             .await
             .map(|()| Applied::Confirmed),
         Ask::WatchLog => device.watch_log(true).await.map(|()| Applied::Confirmed),
+        Ask::ReadSoundPressure => device
+            .read_sound_pressure()
+            .await
+            .map(|_| Applied::Confirmed),
     }
 }
 

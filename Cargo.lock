@@ -3879,6 +3879,7 @@ name = "opensoni-desktop"
 version = "0.0.1"
 dependencies = [
  "futures-util",
+ "jiff",
  "opensoni-core",
  "opensoni-ipc",
  "opensoni-proto",
