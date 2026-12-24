@@ -25,6 +25,7 @@ zbus = { version = "6.7", default-features = false, features = ["default-rt", "p
 tokio = { workspace = true, features = ["test-util"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 wayland-server = "0.31"
+zbus = { version = "6.7", default-features = false, features = ["object-manager"] }
 
 [lints]
 workspace = true

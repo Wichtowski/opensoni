@@ -62,7 +62,7 @@ pub(crate) mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::config::{AppProfile, Config, Settings};
+    use crate::config::{Action, Actions, AppProfile, Config, Gesture, Settings};
 
     /// A directory of its own for each test, removed afterwards.
     pub(crate) struct TempDir(pub(crate) PathBuf);
@@ -97,6 +97,7 @@ pub(crate) mod tests {
                 noise: None,
                 eq_preset: Some(0x16),
             },
+            gestures: Actions::from([(Gesture::Next, Action::Normal)]),
         });
         // Leaving a setting alone must not turn back into the call profile's default.
         config.call_profile.settings.noise = None;
@@ -141,6 +142,43 @@ pub(crate) mod tests {
         assert_eq!(
             config.call_profile.settings,
             Config::default().call_profile.settings
+        );
+    }
+
+    /// Some things have no switch in the window, so people write them here.
+    #[test]
+    fn gestures_are_easy_to_write_by_hand() {
+        let dir = TempDir::new("store-gestures");
+        let path = dir.0.join("automation.json");
+        let text = r#"{
+            "gestures": {
+                "enabled": true,
+                "actions": {
+                    "next_twice": "switch_noise",
+                    "previous_twice": {"command": "notify-send hello"}
+                }
+            },
+            "app_profiles": {
+                "apps": [{"app": "vlc", "gestures": {"next_twice": "normal"}}]
+            }
+        }"#;
+        std::fs::write(&path, text).unwrap();
+        let (config, problem) = load::<Config>(&path);
+        assert_eq!(problem, None);
+        assert_eq!(config.gestures.twice_within_ms, 400);
+        assert_eq!(
+            config.gestures.actions,
+            Actions::from([
+                (Gesture::NextTwice, Action::SwitchNoise),
+                (
+                    Gesture::PreviousTwice,
+                    Action::Command("notify-send hello".into())
+                ),
+            ])
+        );
+        assert_eq!(
+            config.app_profiles.apps[0].gestures,
+            Actions::from([(Gesture::NextTwice, Action::Normal)])
         );
     }
 }

@@ -9,7 +9,7 @@ use opensoni_transport::Transport;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::config::Config;
-use crate::profiles::{Change, NoiseState};
+use crate::profiles::{Change, NoiseState, Written};
 
 /// What automation asks of the headphones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +46,23 @@ impl Headphones {
         };
         self.requests.send(request).await.map_err(|_| gone(()))?;
         answer.await.map_err(|_| gone(()))?
+    }
+
+    /// Writes a change that nobody is there to answer questions about. When it doesn't
+    /// work, also says why.
+    pub async fn change(&self, address: &str, change: Change) -> (Written, Option<String>) {
+        match self.ask(address, Ask::Change(change)).await {
+            Ok(Outcome::Confirmed) => (Written::Confirmed, None),
+            // Don't agree to anything on the user's behalf.
+            Ok(Outcome::NeedsAnswer { alert }) => {
+                let problem = match self.ask(address, Ask::Decline).await {
+                    Ok(_) => format!("the headphones asked first. {alert}"),
+                    Err(error) => error,
+                };
+                (Written::Refused, Some(problem))
+            }
+            Err(error) => (Written::Failed, Some(error)),
+        }
     }
 
     /// Runs `work` for every connection, with the headphones' address. Drops it
@@ -89,6 +106,16 @@ impl Headphones {
                 next = run => next,
             };
         }
+    }
+}
+
+/// Clears a feature's problem when these headphones are gone, since it says nothing
+/// about the next ones.
+pub struct Forget<F: Fn(Option<String>)>(pub F);
+
+impl<F: Fn(Option<String>)> Drop for Forget<F> {
+    fn drop(&mut self) {
+        self.0(None);
     }
 }
 

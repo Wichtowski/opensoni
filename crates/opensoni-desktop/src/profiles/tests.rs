@@ -31,6 +31,7 @@ fn config() -> Config {
     let app = |app: &str, noise, eq_preset| AppProfile {
         app: app.into(),
         settings: Settings { noise, eq_preset },
+        gestures: Default::default(),
     };
     Config {
         app_profiles: AppProfiles {

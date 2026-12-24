@@ -19,6 +19,8 @@ use crate::panel::Panel;
 use crate::prefs;
 use crate::theme;
 
+mod gestures;
+
 const SETTINGS: &str = "automation.json";
 
 /// What the page works with.
@@ -173,6 +175,7 @@ impl Panel {
             self.app_profile_rows(cx),
             self.call_profile_rows(cx),
             self.wear_rows(cx),
+            self.gesture_rows(cx),
         ]
     }
 
@@ -214,6 +217,7 @@ impl Panel {
                         remove,
                     ))
                     .children(self.profile_settings(Profile::App(index), profile.settings, cx))
+                    .children(self.app_gestures(index, &profile.gestures, cx))
                     .into_any_element(),
             );
         }
@@ -298,10 +302,13 @@ impl Panel {
             pills = pills.child(
                 theme::pill(("add-app", index), app.clone(), false, true).on_click(cx.listener(
                     move |panel, _, _, cx| {
-                        let app = picked.clone();
-                        let settings = Settings::default();
+                        let profile = AppProfile {
+                            app: picked.clone(),
+                            settings: Settings::default(),
+                            gestures: Default::default(),
+                        };
                         panel.configure_automation(
-                            |config| config.app_profiles.apps.push(AppProfile { app, settings }),
+                            |config| config.app_profiles.apps.push(profile),
                             cx,
                         );
                     },
@@ -455,13 +462,16 @@ fn feature(
     .into_any_element()
 }
 
-/// A line inside a profile: a label and its control.
+/// A line inside a profile: a label and its control, one below the other when
+/// there isn't enough room.
 fn small_row(label: &'static str, control: impl IntoElement) -> gpui::Div {
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_x_4()
+        .gap_y_2()
         .child(div().text_sm().child(label))
         .child(control)
 }
@@ -479,7 +489,7 @@ fn stepper(
         .child(previous)
         .child(
             div()
-                .min_w(px(110.0))
+                .min_w(px(130.0))
                 .flex()
                 .justify_center()
                 .text_sm()

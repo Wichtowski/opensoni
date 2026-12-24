@@ -117,6 +117,7 @@ fn meeting_profile() -> Config {
                     }),
                     eq_preset: Some(SPEECH),
                 },
+                gestures: Default::default(),
             }],
         },
         ..Config::default()
@@ -179,6 +180,20 @@ async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
     wait(5.0).await;
     assert_eq!(bench.sound(), ORIGINAL);
     assert_eq!(bench.view.borrow().recording, [""; 0]);
+}
+
+/// What a meeting app's profile makes of the gestures matters most during a call.
+#[tokio::test(start_paused = true)]
+async fn the_app_in_front_is_known_during_a_call_too() {
+    let mut config = meeting_profile();
+    config.call_profile.enabled = true;
+    let bench = Bench::new("call-in-front", XM5_FIXTURE, config).await;
+    bench.focus(MEETING);
+    bench.record(&["Zoom"]);
+    wait(3.0).await;
+    let view = bench.view.borrow().clone();
+    assert_eq!(view.active, Some(Active::Call));
+    assert_eq!(view.foreground.as_deref(), Some(MEETING));
 }
 
 #[tokio::test(start_paused = true)]

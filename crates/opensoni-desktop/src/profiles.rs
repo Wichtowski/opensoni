@@ -246,12 +246,9 @@ impl Engine {
         if self.config.call_profile.enabled && self.microphone.value {
             return Some(Active::Call);
         }
-        let profiles = &self.config.app_profiles;
-        let focused = self.focus.value.as_deref().filter(|_| profiles.enabled)?;
-        profiles
-            .apps
-            .iter()
-            .find(|profile| profile.app.eq_ignore_ascii_case(focused))
+        self.config
+            .app_profiles
+            .of(self.focus.value.as_deref()?)
             .map(|profile| Active::App(profile.app.clone()))
     }
 
@@ -419,7 +416,7 @@ impl<W: Copy + PartialEq, T: Copy + PartialEq> Slot<W, T> {
     }
 }
 
-fn noise_state(device: &DeviceStatus) -> Option<NoiseState> {
+pub fn noise_state(device: &DeviceStatus) -> Option<NoiseState> {
     device.noise.map(|noise| NoiseState {
         mode: noise.mode,
         ambient_level: noise.ambient_level,

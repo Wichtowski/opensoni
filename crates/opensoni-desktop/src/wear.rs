@@ -6,7 +6,7 @@ use opensoni_ipc::Status;
 use tokio::sync::watch;
 
 use crate::config::Config;
-use crate::headphones::{Ask, Headphones, connected};
+use crate::headphones::{Ask, Forget, Headphones, connected};
 use crate::pipewire::Sound;
 
 /// How long the headphones may take to repeat what happened before they
@@ -41,15 +41,6 @@ pub async fn run(
     headphones
         .while_connected(config, |config| config.pause_when_taken_off, work)
         .await;
-}
-
-/// A problem with these headphones says nothing about the next ones.
-struct Forget<'a, F: Fn(Option<String>)>(&'a F);
-
-impl<F: Fn(Option<String>)> Drop for Forget<'_, F> {
-    fn drop(&mut self) {
-        self.0(None);
-    }
 }
 
 async fn follow(

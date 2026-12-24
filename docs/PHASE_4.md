@@ -32,7 +32,7 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Global hotkeys | implemented | Six portal shortcuts; only the original cycle suggests keys. Not yet tried against the KDE portal. |
 | Per-app profiles | tested on fake (demo app under X11) | `opensoni-desktop` crate and the Automation page. Settings in `~/.config/opensoni/automation.json`; what still has to be put back on the headphones in `~/.local/state/opensoni/restore.json`, so a crash is repaired at the next connection. |
 | Call profile | tested on fake (demo app and a private PipeWire) | Microphone use comes from `pw-dump --monitor`; level meters, recordings of the output and PipeWire's own filters don't count. Starts with noise cancelling and the Speech preset. |
-| Gesture actions | not started | Quick Access investigation needs the headphones. |
+| Gesture actions | media keys tested on fake (demo app, a made-up BlueZ and media players) | "Gestures" on the Automation page, for every app or a single one; see [Gesture actions](#gesture-actions). Not yet tried with a real BlueZ. Quick Access as a button is TODO(protocol) and needs the headphones. |
 | Speak-to-Chat event | tested on fake | `speak_to_chat.active` in `status --json --watch` and the socket API. The message (T1 `F5 0C`) comes from the reference; TODO(protocol): record it from an XM5. |
 | Wear-based media control | tested on fake (demo app and made-up media players) | "Pause when taken off" on the Automation page. Uses the operation log the XM5 advertises (T1 `C2`). Its wear entries were only seen on an XM6 so far; TODO(protocol): record them from an XM5. Music on the speakers plays on where PipeWire can tell. |
 | Listening log | not started | TODO(protocol): safe-listening data. |
@@ -53,10 +53,13 @@ Only one process can own the headset's control channel, because the Bluetooth pr
 The XM5's touch panel layout is fixed in firmware: tap for play/pause, swipe for track and volume, cover for Quick Attention. Phase 3 only exposes the on/off and preset choices Sony allows. Phase 4 adds custom actions on the desktop side, in this order:
 
 1. **Investigate Quick Access as a dedicated button.** The protocol defines Quick Access functions (`QUICK_ACCESS1`/`2`, Quick Access presets for assignable keys). If the NC/AMB button set to Quick Access sends a message over the control channel OpenSoni already holds, it can be a spare button with any action, and no normal function is lost. TODO(protocol): the sources don't document such a message. To check, assign Quick Access, record the incoming frames while pressing the button, then restore the setting. This is only a hypothesis until those frames are seen.
-2. **Fall back to remapping media keys.** Tap and swipe gestures reach Linux as AVRCP media keys through a BlueZ input device. OpenSoni can catch them and run user actions (noise mode, mic mute, a command), optionally per app profile. Limits:
-   - A remapped gesture loses its normal function. The XM5 has no triple tap, so patterns (for example two taps within 400 ms) are detected on the desktop.
-   - On Wayland, reading raw input usually needs `/dev/input` access (the `input` group). Check what's available and show it in the UI rather than asking for elevated rights.
-   - Actions are always opt-in, per gesture.
+2. **Remap media keys.** Tap and swipe gestures reach Linux as AVRCP media keys. OpenSoni can run user actions instead (noise mode, mic mute, a command), optionally per app profile.
+   - The plan was to read BlueZ's input device, which needs `/dev/input` access. OpenSoni registers as a media player with BlueZ instead (`org.bluez.Media1.RegisterPlayer`, open to every user). BlueZ offers each key to that player first, and OpenSoni only claims the keys that have an action. All others go their usual way, and nothing needs elevated rights, on Wayland or X11.
+   - BlueZ asks only the player that registered first. That can be `mpris-proxy` or PipeWire's dummy player (`bluez5.dummy-avrcp-player`, off by default), and then no gesture arrives. The page says so when `mpris-proxy` is running.
+   - Volume swipes can't be remapped. The headphones change the volume themselves and only report the new level.
+   - A remapped gesture loses its normal function. The XM5 has no triple tap, so patterns are detected on the desktop: two presses within 400 ms, adjustable from 200 to 1200 ms.
+   - If only the double press has an action, a single one still reaches the media player, but that much later, and only players with MPRIS support get it.
+   - Actions are always opt-in, per gesture. Commands come from the clipboard through the page or from `automation.json`, never over the socket.
 
 Out of scope: speech recognition and assistants inside OpenSoni (a separate app could use the socket API), voice assistants, Spotify Tap or any other internet service behind Quick Access.
 

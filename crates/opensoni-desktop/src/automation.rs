@@ -5,16 +5,15 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use opensoni_ipc::Outcome;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::config::Config;
+use crate::config::{Config, Gesture};
 use crate::foreground::{self, Source};
-use crate::headphones::{Ask, Headphones};
+use crate::headphones::Headphones;
 use crate::pipewire::{self, Sound};
-use crate::profiles::{Active, Change, Engine, Restore, Written};
-use crate::{media, store, wear};
+use crate::profiles::{Active, Change, Engine, Restore};
+use crate::{gestures, media, store, wear};
 
 /// How many recently focused apps to offer for a new profile.
 const RECENT_APPS: usize = 8;
@@ -43,6 +42,14 @@ pub struct View {
     pub sound_problem: Option<String>,
     /// Why taking the headphones off doesn't pause anything.
     pub wear_problem: Option<String>,
+    /// The app in front. Only known while app profiles are on.
+    pub foreground: Option<String>,
+    /// The last gesture the headphones made.
+    pub last_gesture: Option<Gesture>,
+    /// What went wrong with the last gesture, or why there won't be any.
+    pub gesture_problem: Option<String>,
+    /// Whether `mpris-proxy` runs, which may get all gestures before OpenSoni does.
+    pub gesture_rival: bool,
 }
 
 /// What the app hands over to start automation.
@@ -127,6 +134,7 @@ async fn run(
         media::Session,
         |problem| view.send_modify(|view| view.wear_problem = problem),
     );
+    let gestures = gestures::run(&setup.headphones, config.clone(), &view);
     let profiles = run_profiles(
         ProfileInputs {
             headphones: setup.headphones.clone(),
@@ -144,6 +152,7 @@ async fn run(
         () = watch_focus(config.clone(), focus, &view) => {}
         () = watch_sound(config.clone(), &sound, &view) => {}
         () = wear => {}
+        () = gestures => {}
     }
 }
 
@@ -326,7 +335,7 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
             let (Some(change), Some(address)) = (change, engine.address()) else {
                 break;
             };
-            let (written, problem) = write(&headphones, address, change).await;
+            let (written, problem) = headphones.change(address, change).await;
             engine.status(&headphones.status.borrow_and_update());
             engine.finished(written, Instant::now());
             match problem {
@@ -344,11 +353,12 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
                 .iter()
                 .map(|(setting, problem)| format!("The {setting} wasn't changed: {problem}"))
                 .next();
-            if let Some(app) = foreground {
-                view.recent_apps.retain(|recent| *recent != app);
-                view.recent_apps.insert(0, app);
+            if let Some(app) = &foreground {
+                view.recent_apps.retain(|recent| recent != app);
+                view.recent_apps.insert(0, app.clone());
                 view.recent_apps.truncate(RECENT_APPS);
             }
+            view.foreground = foreground;
             *view != before
         });
         if quitting {
@@ -376,26 +386,6 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
                 }
             } => {}
         }
-    }
-}
-
-/// Writes one change. When it doesn't work, also says why.
-async fn write(
-    headphones: &Headphones,
-    address: &str,
-    change: Change,
-) -> (Written, Option<String>) {
-    match headphones.ask(address, Ask::Change(change)).await {
-        Ok(Outcome::Confirmed) => (Written::Confirmed, None),
-        // The user didn't ask for this, so don't agree to anything on their behalf.
-        Ok(Outcome::NeedsAnswer { alert }) => {
-            let problem = match headphones.ask(address, Ask::Decline).await {
-                Ok(_) => format!("the headphones asked first. {alert}"),
-                Err(error) => error,
-            };
-            (Written::Refused, Some(problem))
-        }
-        Err(error) => (Written::Failed, Some(error)),
     }
 }
 

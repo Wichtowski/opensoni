@@ -4,12 +4,16 @@
 //! made-up events and a thin layer that talks to the desktop.
 #![cfg(target_os = "linux")]
 
+mod actions;
 pub mod automation;
+mod bluez;
 mod bus;
 pub mod config;
 pub mod foreground;
+mod gestures;
 pub mod headphones;
 mod media;
+mod microphone;
 pub mod pipewire;
 pub mod profiles;
 pub mod store;
