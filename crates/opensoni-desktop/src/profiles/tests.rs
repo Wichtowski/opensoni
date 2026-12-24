@@ -59,6 +59,8 @@ struct Desk {
     address: &'static str,
     connected: bool,
     noise: NoiseState,
+    /// What the headphones make of the noise setting they are given.
+    takes: fn(NoiseState) -> NoiseState,
     eq_preset: u8,
     eq_available: bool,
     /// Every change written, in order.
@@ -79,6 +81,7 @@ impl Desk {
             address: "AA:BB:CC:DD:EE:FF",
             connected: true,
             noise: NC,
+            takes: |noise| noise,
             eq_preset: 0,
             eq_available: true,
             written: Vec::new(),
@@ -124,12 +127,14 @@ impl Desk {
         self.engine.status(&self.status());
         for _ in 0..10 {
             let Some(change) = self.engine.poll(self.now) else {
+                let deadline = self.engine.deadline();
+                assert!(deadline.is_none_or(|at| at > self.now), "it never rests");
                 return;
             };
             self.written.push(change);
             let written = if self.failures.is_empty() {
                 match change {
-                    Change::Noise(noise) => self.noise = noise,
+                    Change::Noise(noise) => self.noise = (self.takes)(noise),
                     Change::EqPreset(preset) => self.eq_preset = preset,
                 }
                 Written::Confirmed
@@ -282,6 +287,52 @@ fn a_call_takes_over_from_the_focused_app() {
     assert_eq!(desk.sound(), (NC, 0));
 }
 
+/// Hands-free calls can switch the equaliser off. Once it's back, the call is over,
+/// and changing it for the last few seconds would only be heard as a hiccup.
+#[test]
+fn a_profile_that_is_about_to_end_starts_nothing_new() {
+    let mut config = config();
+    config.call_profile.enabled = true;
+    let mut desk = Desk::new(config);
+    desk.noise = ambient(3, false);
+    desk.eq_available = false;
+    // Something that is still to be tried again doesn't happen either.
+    desk.failures = vec![Written::Failed];
+    desk.microphone(true);
+    desk.wait(CALL_START_DELAY);
+    assert_eq!(desk.engine.active(), Some(Active::Call));
+    desk.microphone(false);
+    desk.eq_available = true;
+    desk.wait(RETRY_DELAY);
+    assert_eq!(desk.sound(), (ambient(3, false), 0));
+
+    // The call goes on after all.
+    desk.microphone(true);
+    assert_eq!(
+        desk.sound(),
+        (
+            NoiseState {
+                ambient_level: 3,
+                ..NC
+            },
+            SPEECH
+        )
+    );
+    desk.microphone(false);
+    desk.wait(CALL_END_DELAY);
+    assert_eq!(desk.sound(), (ambient(3, false), 0));
+
+    // The same goes for an app that lost the focus.
+    desk.eq_available = false;
+    desk.work_in(MEETING);
+    desk.focus("firefox");
+    desk.eq_available = true;
+    desk.wait(FOCUS_DELAY / 2);
+    assert_eq!(desk.eq_preset, 0);
+    desk.focus(MEETING);
+    assert_eq!(desk.eq_preset, SPEECH);
+}
+
 #[test]
 fn opening_opensoni_does_not_end_a_profile() {
     let mut desk = Desk::new(config());
@@ -396,6 +447,31 @@ fn a_change_that_went_through_despite_an_error_is_still_put_back() {
     assert_eq!(desk.sound(), (ambient(3, false), 0));
 }
 
+/// The mode is what counts as done. The ambient level that comes with it can differ
+/// from the one that was sent, and that isn't a change by the user.
+#[test]
+fn headphones_that_report_another_level_are_still_put_back() {
+    let mut desk = Desk::new(config());
+    desk.noise = ambient(12, false);
+    desk.takes = |noise| match noise.mode {
+        Mode::Ambient => noise,
+        _ => NoiseState {
+            ambient_level: 0,
+            ..noise
+        },
+    };
+    desk.work_in(GAME);
+    assert_eq!(
+        desk.noise,
+        NoiseState {
+            ambient_level: 0,
+            ..NC
+        }
+    );
+    desk.work_in("firefox");
+    assert_eq!(desk.noise, ambient(12, false));
+}
+
 #[test]
 fn it_skips_what_the_headphones_cannot_do() {
     let mut config = config();
@@ -437,6 +513,26 @@ fn edits_apply_at_once_and_turning_it_off_restores() {
     desk.engine.configure(edited);
     desk.settle();
     assert_eq!(desk.sound(), (NC, 0));
+}
+
+/// Nobody follows the focus while app profiles are off, so it can be anywhere by the
+/// time they are turned on again. OpenSoni's own window doesn't tell.
+#[test]
+fn turning_app_profiles_on_again_waits_for_news_of_the_focus() {
+    let mut desk = Desk::new(config());
+    desk.work_in(MEETING);
+    let mut off = config();
+    off.app_profiles.enabled = false;
+    desk.engine.configure(off);
+    desk.settle();
+    assert_eq!(desk.engine.foreground(), None);
+
+    desk.engine.configure(config());
+    desk.work_in(OPENSONI);
+    assert_eq!(desk.engine.active(), None);
+    assert_eq!(desk.sound(), (NC, 0));
+    desk.work_in(MEETING);
+    assert_eq!(desk.engine.active(), Some(Active::App(MEETING.into())));
 }
 
 #[test]

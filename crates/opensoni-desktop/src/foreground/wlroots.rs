@@ -83,6 +83,7 @@ impl Windows {
             .values()
             .find(|window| window.activated)
             .map(|window| window.app.clone())
+            .filter(|app| !app.is_empty())
     }
 }
 
@@ -304,6 +305,21 @@ mod tests {
         set_activated(&terminal, true);
         bench.run_until(|_| follower.is_finished().then_some(()));
         assert_eq!(follower.join().unwrap(), Ok(()));
+    }
+
+    /// Compositors leave the ID out when a program doesn't give one.
+    #[test]
+    fn a_window_without_an_app_id_belongs_to_no_app() {
+        let window = |app: &str| Window {
+            app: app.into(),
+            activated: true,
+        };
+        let windows = |window| Windows {
+            open: HashMap::from([(ObjectId::null(), window)]),
+            finished: false,
+        };
+        assert_eq!(windows(window("")).focused(), None);
+        assert_eq!(windows(window("foot")).focused().as_deref(), Some("foot"));
     }
 
     #[test]

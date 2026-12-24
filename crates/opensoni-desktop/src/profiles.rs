@@ -109,6 +109,10 @@ impl Engine {
     }
 
     pub fn configure(&mut self, config: Config) {
+        // Nobody follows the focus any more then, and it won't stay where it was.
+        if !config.app_profiles.enabled {
+            self.focus = Settling::new(None);
+        }
         self.config = config;
     }
 
@@ -153,11 +157,13 @@ impl Engine {
     pub fn poll(&mut self, now: Instant) -> Option<Change> {
         self.focus.update(now);
         self.microphone.update(now);
-        let active = self.profile_in_charge();
+        let active = self.in_charge(&self.focus.value, self.microphone.value);
         if active != self.active {
             self.active = active;
             self.start_over();
         }
+        let next = self.in_charge(self.focus.latest(), *self.microphone.latest());
+        let ending = self.active.is_some() && next != self.active;
 
         let settings = self.settings();
         let device = self.device.as_ref()?;
@@ -169,6 +175,7 @@ impl Engine {
                 noise_state(device),
                 &mut borrowed.noise,
                 |noise, current| target(noise, current, device),
+                ending,
                 now,
             )
             .map(Change::Noise)
@@ -185,6 +192,7 @@ impl Engine {
                         eq_preset(device),
                         &mut borrowed.eq_preset,
                         |preset, _| preset,
+                        ending,
                         now,
                     )
                     .map(Change::EqPreset)
@@ -238,17 +246,17 @@ impl Engine {
         &self.restore
     }
 
-    /// A call beats the focused app.
-    fn profile_in_charge(&self) -> Option<Active> {
+    /// Whose profile applies in this situation. A call beats the focused app.
+    fn in_charge(&self, focus: &Option<String>, call: bool) -> Option<Active> {
         if self.quitting {
             return None;
         }
-        if self.config.call_profile.enabled && self.microphone.value {
+        if self.config.call_profile.enabled && call {
             return Some(Active::Call);
         }
         self.config
             .app_profiles
-            .of(self.focus.value.as_deref()?)
+            .of(focus.as_deref()?)
             .map(|profile| Active::App(profile.app.clone()))
     }
 
@@ -304,6 +312,11 @@ impl<T: PartialEq> Settling<T> {
         }
     }
 
+    /// The value it has right now, settled or not.
+    fn latest(&self) -> &T {
+        self.next.as_ref().map_or(&self.value, |(next, _)| next)
+    }
+
     fn deadline(&self) -> Option<Instant> {
         self.next.as_ref().map(|(_, at)| *at)
     }
@@ -337,20 +350,22 @@ impl<W: Copy + PartialEq, T: Copy + PartialEq> Slot<W, T> {
         }
     }
 
-    /// The value to write, if this setting needs one.
+    /// The value to write, if this setting needs one. A profile that is `ending`
+    /// starts nothing new, since that would only be undone a moment later.
     fn step(
         &mut self,
         wanted: Option<W>,
         current: Option<T>,
         owned: &mut Option<Owned<T>>,
         target: impl Fn(W, T) -> T,
+        ending: bool,
         now: Instant,
     ) -> Option<T> {
         self.retry.take_if(|at| *at <= now);
         let current = current?;
         // Someone else changed it since, so it's no longer ours to put back.
         owned.take_if(|owned| owned.applied != current);
-        if self.done == Some(wanted) || self.retry.is_some() {
+        if self.done == Some(wanted) || self.retry.is_some() || ending {
             return None;
         }
 
@@ -396,7 +411,11 @@ impl<W: Copy + PartialEq, T: Copy + PartialEq> Slot<W, T> {
         };
         // Headphones sometimes make a change and still fail to say so.
         if written == Written::Confirmed || current == Some(writing.goal) {
-            *owned = writing.after;
+            // What they made of it is the profile's, even if it isn't quite the goal.
+            *owned = writing.after.map(|owned| Owned {
+                applied: current.unwrap_or(owned.applied),
+                ..owned
+            });
             self.settled(writing.wanted);
             return;
         }
