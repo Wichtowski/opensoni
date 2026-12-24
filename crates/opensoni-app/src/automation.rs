@@ -95,6 +95,7 @@ fn forward(mut requests: mpsc::Receiver<Request>, device: &mpsc::Sender<bluetoot
 #[derive(Clone, Copy)]
 enum Profile {
     App(usize),
+    Call,
 }
 
 impl Profile {
@@ -104,6 +105,7 @@ impl Profile {
                 let profile = config.app_profiles.apps.get_mut(index)?;
                 Some(&mut profile.settings)
             }
+            Self::Call => Some(&mut config.call_profile.settings),
         }
     }
 }
@@ -166,7 +168,11 @@ impl Panel {
             .flatten()
             .map(|problem| theme::hint(problem.clone()).into_any_element())
             .collect();
-        vec![problems, self.app_profile_rows(cx)]
+        vec![
+            problems,
+            self.app_profile_rows(cx),
+            self.call_profile_rows(cx),
+        ]
     }
 
     fn app_profile_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -211,6 +217,38 @@ impl Panel {
             );
         }
         rows.push(self.add_app_row(cx));
+        rows
+    }
+
+    fn call_profile_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let ui = &self.automation;
+        let profile = &ui.config.call_profile;
+        let explanation = if ui.view.active == Some(Active::Call) && !ui.view.recording.is_empty() {
+            let apps = ui.view.recording.join(", ");
+            format!("On now. Using a microphone: {apps}")
+        } else {
+            "Change the sound while an app records from a microphone".into()
+        };
+        let mut rows = vec![feature(
+            "call-profile",
+            "Call profile",
+            explanation,
+            ui.view.sound_problem.as_deref(),
+            profile.enabled,
+            |config| config.call_profile.enabled ^= true,
+            cx,
+        )];
+        if profile.enabled {
+            rows.push(
+                div()
+                    .id("call-settings")
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children(self.profile_settings(Profile::Call, profile.settings, cx))
+                    .into_any_element(),
+            );
+        }
         rows
     }
 
@@ -366,7 +404,7 @@ impl Panel {
 fn feature(
     id: &'static str,
     title: &'static str,
-    explanation: &'static str,
+    explanation: impl Into<SharedString>,
     problem: Option<&str>,
     on: bool,
     toggle: impl Fn(&mut Config) + 'static,
@@ -374,10 +412,10 @@ fn feature(
 ) -> AnyElement {
     // What is on can always be turned off.
     let possible = on || problem.is_none();
-    let subtitle = problem.unwrap_or(explanation).to_owned();
+    let subtitle = problem.map_or_else(|| explanation.into(), |problem| problem.to_owned().into());
     theme::row(
         title,
-        Some(subtitle.into()),
+        Some(subtitle),
         theme::switch((id, 0usize), on, possible),
     )
     .id(id)

@@ -9,6 +9,7 @@ mod bus;
 pub mod config;
 pub mod foreground;
 pub mod headphones;
+pub mod pipewire;
 pub mod profiles;
 pub mod store;
 

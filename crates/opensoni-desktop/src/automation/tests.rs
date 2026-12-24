@@ -67,7 +67,7 @@ struct Bench {
     fake: EmulatorHandle,
     status: watch::Receiver<Status>,
     focus: mpsc::UnboundedSender<Option<String>>,
-    microphone: watch::Sender<bool>,
+    sound: watch::Sender<Sound>,
     config: watch::Sender<Config>,
     quit: watch::Sender<bool>,
     view: watch::Receiver<View>,
@@ -87,7 +87,7 @@ impl Bench {
         updates.wait_for(|s| s.device.is_some()).await.unwrap();
 
         let (focus, focus_events) = mpsc::unbounded_channel();
-        let (microphone, microphone_events) = watch::channel(false);
+        let (sound, sound_changes) = watch::channel(Sound::default());
         let (config, config_updates) = watch::channel(config);
         let (quit, quitting) = watch::channel(false);
         let (view, view_updates) = watch::channel(View::default());
@@ -98,7 +98,7 @@ impl Bench {
             },
             config: config_updates,
             focus: focus_events,
-            microphone: microphone_events,
+            sound: sound_changes,
             quit: quitting,
             restore_file: Some(restore_file.clone()),
         };
@@ -107,7 +107,7 @@ impl Bench {
             fake,
             status: updates,
             focus,
-            microphone,
+            sound,
             config,
             quit,
             view: view_updates,
@@ -119,6 +119,12 @@ impl Bench {
 
     fn focus(&self, app: &str) {
         self.focus.send(Some(app.into())).unwrap();
+    }
+
+    /// The apps that record from a microphone now.
+    fn record(&self, apps: &[&str]) {
+        let recording = apps.iter().map(|app| app.to_string()).collect();
+        self.sound.send_modify(|sound| sound.recording = recording);
     }
 
     /// The noise mode, its ambient level and the EQ preset.
@@ -206,7 +212,7 @@ async fn a_focused_app_gets_its_profile_and_gives_everything_back() {
 #[tokio::test(start_paused = true)]
 async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
     let bench = Bench::new("call", XM5_FIXTURE, Config::default()).await;
-    bench.microphone.send_replace(true);
+    bench.record(&["Zoom"]);
     wait(3).await;
     assert_eq!(bench.sound(), ORIGINAL, "the call profile is opt-in");
 
@@ -215,10 +221,13 @@ async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
         .send_modify(|config| config.call_profile.enabled = true);
     wait(3).await;
     assert_eq!(bench.sound(), (Mode::NoiseCancelling, 20, SPEECH));
-    assert_eq!(bench.view.borrow().active, Some(Active::Call));
-    bench.microphone.send_replace(false);
+    let view = bench.view.borrow().clone();
+    assert_eq!(view.active, Some(Active::Call));
+    assert_eq!(view.recording, ["Zoom"]);
+    bench.record(&[]);
     wait(5).await;
     assert_eq!(bench.sound(), ORIGINAL);
+    assert_eq!(bench.view.borrow().recording, [""; 0]);
 }
 
 #[tokio::test(start_paused = true)]
