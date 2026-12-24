@@ -30,7 +30,7 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Battery in title | tested on fake (demo app) | `WH-1000XM5 · 42% — OpenSoni`. |
 | Low-battery notification | implemented, logic tested | `org.freedesktop.Notifications` through `notify-rust`. Off, 10, 20 or 30%, saved in `~/.config/opensoni/low-battery`. |
 | Global hotkeys | implemented | Six portal shortcuts; only the original cycle suggests keys. Not yet tried against the KDE portal. |
-| Per-app profiles | not started | |
+| Per-app profiles | tested on fake (demo app under X11) | `opensoni-desktop` crate and the Automation page. Settings in `~/.config/opensoni/automation.json`; what still has to be put back on the headphones in `~/.local/state/opensoni/restore.json`, so a crash is repaired at the next connection. |
 | Call profile | not started | |
 | Gesture actions | not started | Quick Access investigation needs the headphones. |
 | Speak-to-Chat event | not started | Depends on whether the XM5 reports triggering (Phase 3 finding pending). |

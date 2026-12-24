@@ -4,6 +4,8 @@ mod ambient;
 #[cfg(target_os = "linux")]
 mod api;
 mod assets;
+#[cfg(target_os = "linux")]
+mod automation;
 mod behaviour;
 mod bluetooth;
 mod credits;
@@ -45,6 +47,8 @@ fn main() {
     };
     let (link, status) = bluetooth::start();
     #[cfg(target_os = "linux")]
+    let (automation, automation_page) = automation::start(status.clone(), link.commands.clone());
+    #[cfg(target_os = "linux")]
     let shows = listener.map(|listener| api::serve(listener, status, link.commands.clone()));
     #[cfg(not(target_os = "linux"))]
     drop(status);
@@ -57,6 +61,9 @@ fn main() {
             let panel = cx.new(|cx| Panel::new(link, cx));
             #[cfg(target_os = "linux")]
             {
+                panel.update(cx, |panel, cx| {
+                    panel.connect_automation(automation_page, cx)
+                });
                 if tray::preferred() {
                     panel.update(cx, Panel::enable_tray);
                 }
@@ -92,6 +99,11 @@ fn main() {
 
             show_panel(panel, cx).detach();
         });
+
+    #[cfg(target_os = "linux")]
+    if let Some(automation) = automation {
+        automation.quit();
+    }
 }
 
 fn show_panel(panel: Entity<Panel>, cx: &mut App) -> Task<()> {

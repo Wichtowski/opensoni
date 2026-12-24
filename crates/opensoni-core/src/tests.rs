@@ -98,6 +98,33 @@ async fn changes_noise_without_overwriting_stored_ambient_settings() {
     assert_eq!(device.noise_status().await.unwrap().mode, ambient);
 }
 
+/// The headphones keep an ambient level while cancelling noise. A profile that
+/// used another level must not leave it behind.
+#[tokio::test(start_paused = true)]
+async fn restores_the_stored_ambient_level_with_the_mode() {
+    let (host, fake) = fake::spawn_emulator(XM5_FIXTURE).unwrap();
+    let device = Device::new(host, ProtocolVersion::V2);
+    device
+        .set_noise_mode(NoiseMode::NoiseCancelling)
+        .await
+        .unwrap();
+    let original = device.noise_status().await.unwrap();
+    assert_eq!((original.ambient_level, original.voice_focus), (20, true));
+    device
+        .set_noise_mode(NoiseMode::Ambient {
+            level: 5,
+            voice_focus: false,
+        })
+        .await
+        .unwrap();
+
+    let sent = fake.received().len();
+    device.restore_noise(original).await.unwrap();
+    assert_eq!(device.noise_status().await.unwrap(), original);
+    // Mode and level go out together, so Ambient sound isn't heard in between.
+    assert_eq!(fake.received().len(), sent + 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rejects_ambient_levels_outside_the_reported_range_without_sending() {
     let (host, fake) = fake::spawn_emulator(XM5_FIXTURE).unwrap();

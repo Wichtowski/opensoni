@@ -1,0 +1,341 @@
+//! Runs the features on their own thread, between the desktop and the headphones.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use opensoni_ipc::Outcome;
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+
+use crate::config::Config;
+use crate::foreground::{self, Source};
+use crate::headphones::{Ask, Headphones};
+use crate::profiles::{Active, Change, Engine, Restore, Written};
+use crate::store;
+
+/// How many recently focused apps to offer for a new profile.
+const RECENT_APPS: usize = 8;
+
+/// How long to wait before starting a watcher again that failed.
+const RETRY_DELAY: Duration = Duration::from_secs(30);
+/// A watcher that lasts this long works.
+const WORKS_AFTER: Duration = Duration::from_secs(2);
+/// How long quitting may take while the headphones are being put back.
+const QUIT_LIMIT: Duration = Duration::from_secs(5);
+
+/// What the app shows about automation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct View {
+    /// The profile in charge.
+    pub active: Option<Active>,
+    /// Apps that had the focus lately, newest first, to pick a profile's app from.
+    pub recent_apps: Vec<String>,
+    /// The last thing that went wrong with a profile.
+    pub profile_problem: Option<String>,
+    /// Why nobody knows which app has the focus, so app profiles can't work.
+    pub focus_problem: Option<String>,
+}
+
+/// What the app hands over to start automation.
+pub struct Setup {
+    pub headphones: Headphones,
+    pub config: Config,
+    /// OpenSoni's own app ID, whose window never ends a profile.
+    pub own_window: &'static str,
+    /// Where to note what still has to be put back on the headphones.
+    pub restore_file: Option<PathBuf>,
+}
+
+/// The app's side: settings go in, and what to show comes out.
+pub struct Link {
+    pub config: watch::Sender<Config>,
+    pub view: watch::Receiver<View>,
+}
+
+/// The automation thread, for as long as the app runs.
+pub struct Automation {
+    quit: watch::Sender<bool>,
+    finished: std::sync::mpsc::Receiver<()>,
+}
+
+impl Automation {
+    pub fn start(setup: Setup) -> io::Result<(Self, Link)> {
+        let (config, config_updates) = watch::channel(setup.config.clone());
+        let (view, view_updates) = watch::channel(View::default());
+        let automation = Self::spawn(|quit| run(setup, config_updates, view, quit))?;
+        let link = Link {
+            config,
+            view: view_updates,
+        };
+        Ok((automation, link))
+    }
+
+    /// Ends every feature and puts the headphones back as they were. Gives up
+    /// after a few seconds; what is left then gets repaired at the next start.
+    pub fn quit(self) {
+        self.quit_within(QUIT_LIMIT);
+    }
+
+    fn quit_within(self, limit: Duration) {
+        self.quit.send_replace(true);
+        // Nothing is ever sent: the thread's end closes the channel.
+        let _ = self.finished.recv_timeout(limit);
+    }
+
+    /// Runs `work` on a thread of its own until it ends.
+    fn spawn<F>(work: impl FnOnce(watch::Receiver<bool>) -> F + Send + 'static) -> io::Result<Self>
+    where
+        F: Future<Output = ()>,
+    {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let (quit, quitting) = watch::channel(false);
+        let (finishing, finished) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("opensoni-automation".into())
+            .spawn(move || {
+                runtime.block_on(work(quitting));
+                drop(finishing);
+            })?;
+        Ok(Self { quit, finished })
+    }
+}
+
+/// Everything automation does, until the app quits.
+async fn run(
+    setup: Setup,
+    config: watch::Receiver<Config>,
+    view: watch::Sender<View>,
+    quit: watch::Receiver<bool>,
+) {
+    let (focus, focus_changes) = mpsc::unbounded_channel();
+    let (_microphone, microphone) = watch::channel(false);
+    let profiles = run_profiles(
+        ProfileInputs {
+            headphones: setup.headphones,
+            config: config.clone(),
+            focus: focus_changes,
+            microphone,
+            quit,
+            restore_file: setup.restore_file,
+        },
+        setup.own_window,
+        view.clone(),
+    );
+    tokio::select! {
+        () = profiles => {}
+        () = watch_focus(config, focus, &view) => {}
+    }
+}
+
+/// Follows the focus while app profiles are on.
+async fn watch_focus(
+    config: watch::Receiver<Config>,
+    focus: foreground::Sender,
+    view: &watch::Sender<View>,
+) {
+    let problem = |problem| view.send_modify(|view| view.focus_problem = problem);
+    // Looked up before anyone turns profiles on, to say so if they can't work here.
+    if let Err(reason) = find_source().await {
+        problem(Some(reason));
+    }
+    let watcher = async || {
+        let reason = match find_source().await {
+            Ok(source) => source.follow(&focus).await,
+            Err(reason) => reason,
+        };
+        let _ = focus.send(None);
+        reason
+    };
+    supervise(
+        config,
+        |config| config.app_profiles.enabled,
+        watcher,
+        problem,
+    )
+    .await;
+}
+
+async fn find_source() -> Result<Source, String> {
+    tokio::task::spawn_blocking(Source::find)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Runs a desktop watcher while a feature needs it, and again a while after it
+/// failed. `problem` gets the reason, or `None` once the watcher works.
+async fn supervise(
+    mut config: watch::Receiver<Config>,
+    needed: impl Fn(&Config) -> bool,
+    watcher: impl AsyncFn() -> String,
+    problem: impl Fn(Option<String>),
+) {
+    let keep_running = async || {
+        loop {
+            let work = watcher();
+            tokio::pin!(work);
+            let reason = tokio::select! {
+                reason = &mut work => reason,
+                () = tokio::time::sleep(WORKS_AFTER) => {
+                    problem(None);
+                    work.await
+                }
+            };
+            problem(Some(reason));
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
+    };
+    while config.wait_for(&needed).await.is_ok() {
+        tokio::select! {
+            () = keep_running() => {}
+            _ = config.wait_for(|config| !needed(config)) => {}
+        }
+    }
+    // The app is gone. The profiles still have things to put back.
+    std::future::pending().await
+}
+
+/// What the profile task listens to.
+pub struct ProfileInputs {
+    pub headphones: Headphones,
+    pub config: watch::Receiver<Config>,
+    /// The app whose window has the focus, after every change.
+    pub focus: mpsc::UnboundedReceiver<Option<String>>,
+    /// Whether an app records from a microphone.
+    pub microphone: watch::Receiver<bool>,
+    /// Turns `true` when the app is about to quit.
+    pub quit: watch::Receiver<bool>,
+    /// Where to note what still has to be put back.
+    pub restore_file: Option<PathBuf>,
+}
+
+/// Applies profiles until the app quits, then puts everything back and returns.
+pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::Sender<View>) {
+    let ProfileInputs {
+        mut headphones,
+        mut config,
+        mut focus,
+        mut microphone,
+        mut quit,
+        restore_file,
+    } = inputs;
+    let mut saved = Restore::new();
+    if let Some(path) = &restore_file {
+        let (restore, problem) = store::load(path);
+        saved = restore;
+        if let Some(problem) = problem {
+            eprintln!("OpenSoni: {problem}");
+        }
+    }
+    let mut engine = Engine::new(
+        config.borrow_and_update().clone(),
+        saved.clone(),
+        own_window,
+    );
+    engine.microphone(*microphone.borrow_and_update(), Instant::now());
+
+    let mut active = None;
+    let mut problems = BTreeMap::new();
+    let mut quitting = false;
+    loop {
+        engine.status(&headphones.status.borrow_and_update());
+        loop {
+            let change = engine.poll(Instant::now());
+            // On disk before the headphones change, in case this is the last thing we do.
+            if *engine.restore() != saved
+                && let Some(path) = &restore_file
+            {
+                saved = engine.restore().clone();
+                if let Err(error) = store::save(path, &saved) {
+                    eprintln!("OpenSoni: could not save {}: {error}", path.display());
+                }
+            }
+            if engine.active() != active {
+                active = engine.active();
+                problems.clear();
+            }
+            let (Some(change), Some(address)) = (change, engine.address()) else {
+                break;
+            };
+            let (written, problem) = write(&headphones, address, change).await;
+            engine.status(&headphones.status.borrow_and_update());
+            engine.finished(written, Instant::now());
+            match problem {
+                Some(problem) => problems.insert(setting(change), problem),
+                None => problems.remove(setting(change)),
+            };
+        }
+        let foreground = engine.foreground().map(str::to_owned);
+        view.send_if_modified(|view| {
+            let before = view.clone();
+            view.active = active.clone();
+            view.profile_problem = problems
+                .iter()
+                .map(|(setting, problem)| format!("The {setting} wasn't changed: {problem}"))
+                .next();
+            if let Some(app) = foreground {
+                view.recent_apps.retain(|recent| *recent != app);
+                view.recent_apps.insert(0, app);
+                view.recent_apps.truncate(RECENT_APPS);
+            }
+            *view != before
+        });
+        if quitting {
+            return;
+        }
+
+        let deadline = engine.deadline();
+        tokio::select! {
+            Ok(()) = headphones.status.changed() => {}
+            Ok(()) = config.changed() => engine.configure(config.borrow_and_update().clone()),
+            Some(app) = focus.recv() => engine.focus(app, Instant::now()),
+            Ok(()) = microphone.changed() => {
+                engine.microphone(*microphone.borrow_and_update(), Instant::now());
+            }
+            // Also when the app is gone without a word.
+            _ = quit.changed() => {
+                engine.quit();
+                quitting = true;
+            }
+            () = async {
+                match deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {}
+        }
+    }
+}
+
+/// Writes one change. When it doesn't work, also says why.
+async fn write(
+    headphones: &Headphones,
+    address: &str,
+    change: Change,
+) -> (Written, Option<String>) {
+    match headphones.ask(address, Ask::Change(change)).await {
+        Ok(Outcome::Confirmed) => (Written::Confirmed, None),
+        // The user didn't ask for this, so don't agree to anything on their behalf.
+        Ok(Outcome::NeedsAnswer { alert }) => {
+            let problem = match headphones.ask(address, Ask::Decline).await {
+                Ok(_) => format!("the headphones asked first. {alert}"),
+                Err(error) => error,
+            };
+            (Written::Refused, Some(problem))
+        }
+        Err(error) => (Written::Failed, Some(error)),
+    }
+}
+
+fn setting(change: Change) -> &'static str {
+    match change {
+        Change::Noise(_) => "noise mode",
+        Change::EqPreset(_) => "equaliser",
+    }
+}
+
+#[cfg(test)]
+mod tests;

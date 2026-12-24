@@ -3831,6 +3831,7 @@ dependencies = [
  "notify-rust",
  "opensoni-audio",
  "opensoni-core",
+ "opensoni-desktop",
  "opensoni-ipc",
  "opensoni-proto",
  "opensoni-transport",
@@ -3871,6 +3872,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "opensoni-desktop"
+version = "0.0.1"
+dependencies = [
+ "futures-util",
+ "opensoni-core",
+ "opensoni-ipc",
+ "opensoni-proto",
+ "opensoni-transport",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wayland-client",
+ "wayland-protocols-wlr",
+ "wayland-server",
+ "x11rb",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5892,6 +5912,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -5918,6 +5939,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -5929,6 +5951,19 @@ dependencies = [
  "proc-macro2",
  "quick-xml",
  "quote",
+]
+
+[[package]]
+name = "wayland-server"
+version = "0.31.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dde9c29be0f723a573977de51ee455bf3dfa03652730a74f9dd3b337e374d75"
+dependencies = [
+ "bitflags",
+ "downcast-rs",
+ "rustix",
+ "wayland-backend",
+ "wayland-scanner",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ pub enum Icon {
     Sound,
     Behaviour,
     Devices,
+    Automation,
     About,
     Phone,
     Window,
@@ -19,12 +20,13 @@ pub enum Icon {
 }
 
 impl Icon {
-    const ALL: [Icon; 10] = [
+    const ALL: [Icon; 11] = [
         Icon::Headphones,
         Icon::Noise,
         Icon::Sound,
         Icon::Behaviour,
         Icon::Devices,
+        Icon::Automation,
         Icon::About,
         Icon::Phone,
         Icon::Window,
@@ -39,6 +41,7 @@ impl Icon {
             Icon::Sound => "icons/sound.svg",
             Icon::Behaviour => "icons/behaviour.svg",
             Icon::Devices => "icons/devices.svg",
+            Icon::Automation => "icons/automation.svg",
             Icon::About => "icons/about.svg",
             Icon::Phone => "icons/phone.svg",
             Icon::Window => "icons/window.svg",
@@ -63,6 +66,7 @@ impl Icon {
             Icon::Devices => {
                 r#"<rect x="3" y="4" width="13" height="10" rx="2"/><rect x="15" y="9" width="6" height="11" rx="1.5"/><path d="M7 18h5"/>"#
             }
+            Icon::Automation => r#"<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>"#,
             Icon::About => r#"<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>"#,
             Icon::Phone => r#"<rect x="7" y="3" width="10" height="18" rx="2"/>"#,
             Icon::Window => {
@@ -122,7 +126,7 @@ mod tests {
         assert!(matches!(Assets.load("icons/missing.svg"), Ok(None)));
         assert_eq!(
             Assets.list("icons/").map(|icons| icons.len()).ok(),
-            Some(10)
+            Some(11)
         );
         assert_eq!(
             Assets.list("headphones/").map(|files| files.len()).ok(),

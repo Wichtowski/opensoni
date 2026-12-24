@@ -49,17 +49,19 @@ pub enum Section {
     Sound,
     Behaviour,
     Devices,
+    Automation,
     About,
     /// Credits and licences, opened from About; not in the navigation.
     Credits,
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Section::Noise,
         Section::Sound,
         Section::Behaviour,
         Section::Devices,
+        Section::Automation,
         Section::About,
     ];
 
@@ -69,6 +71,7 @@ impl Section {
             Section::Sound => "Sound",
             Section::Behaviour => "Behaviour",
             Section::Devices => "Devices",
+            Section::Automation => "Automation",
             Section::About => "About",
             Section::Credits => "Credits",
         }
@@ -80,6 +83,9 @@ impl Section {
             Section::Sound => "Pick a preset or shape your own. Changes apply instantly.",
             Section::Behaviour => "How the headphones react to you.",
             Section::Devices => "What the headphones are connected to.",
+            Section::Automation => {
+                "What OpenSoni does by itself. Everything is off until you turn it on."
+            }
             Section::About => "Your headphones and this app.",
             Section::Credits => "The work OpenSoni builds on, and its licences.",
         }
@@ -91,6 +97,7 @@ impl Section {
             Section::Sound => Icon::Sound,
             Section::Behaviour => Icon::Behaviour,
             Section::Devices => Icon::Devices,
+            Section::Automation => Icon::Automation,
             Section::About | Section::Credits => Icon::About,
         }
     }
@@ -146,8 +153,9 @@ mod tests {
     #[test]
     fn numbers_sections_and_moves_noise_out_of_split_tabs() {
         assert_eq!(Section::Noise.eyebrow(), "01 — Noise control");
-        assert_eq!(Section::About.eyebrow(), "05 — About");
-        assert_eq!(Section::Credits.eyebrow(), "05 — About · Credits");
+        assert_eq!(Section::Automation.eyebrow(), "05 — Automation");
+        assert_eq!(Section::About.eyebrow(), "06 — About");
+        assert_eq!(Section::Credits.eyebrow(), "06 — About · Credits");
         assert_eq!(Section::Credits.nav(), Section::About);
         assert!(!Section::ALL.contains(&Section::Credits));
         assert_eq!(Section::Noise.in_split(), Section::Sound);

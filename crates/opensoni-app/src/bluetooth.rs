@@ -34,6 +34,9 @@ pub enum Command {
     /// A general setting slot (`D1`–`D4`) on or off.
     General(u8, bool),
     VoiceGuidance(bool),
+    /// From automation, which also puts whole settings back.
+    #[cfg(target_os = "linux")]
+    Automation(opensoni_desktop::headphones::Ask),
 }
 
 impl Command {
@@ -84,8 +87,9 @@ struct Outbox {
 }
 
 impl Outbox {
-    /// `false` once the panel is gone.
-    fn send(&self, event: Event) -> bool {
+    /// Quitting closes the panel before automation has put the headphones back,
+    /// so a panel that is gone doesn't end the device thread.
+    fn send(&self, event: Event) {
         match &event {
             Event::Waiting(message) => {
                 self.status.send_replace(Status::searching(message.clone()));
@@ -98,7 +102,7 @@ impl Outbox {
             }
             Event::CommandFinished(_) => {}
         }
-        self.events.send(event).is_ok()
+        let _ = self.events.send(event);
     }
 
     /// Reports a command's result to whoever asked for it.
@@ -107,11 +111,10 @@ impl Outbox {
         &self,
         result: Result<Applied, String>,
         reply: Option<oneshot::Sender<Result<Outcome, String>>>,
-    ) -> bool {
+    ) {
         match reply {
             Some(reply) => {
                 let _ = reply.send(result.map(Outcome::from));
-                true
             }
             None => self.send(Event::CommandFinished(result.map(drop))),
         }
@@ -171,9 +174,7 @@ async fn run(mut commands: mpsc::Receiver<Request>, events: &Outbox) {
         match opensoni_transport::list_devices().await {
             Ok(devices) => {
                 for info in devices.into_iter().filter(|info| info.connected) {
-                    if !events.send(Event::Connecting(info.clone())) {
-                        return;
-                    }
+                    events.send(Event::Connecting(info.clone()));
                     match control(&info, &mut commands, events).await {
                         Ok(()) => return,
                         Err(error) => message = format!("{}: {error}", info.name),
@@ -182,9 +183,7 @@ async fn run(mut commands: mpsc::Receiver<Request>, events: &Outbox) {
             }
             Err(error) => message = error.to_string(),
         }
-        if !events.send(Event::Waiting(message)) {
-            return;
-        }
+        events.send(Event::Waiting(message));
         tokio::select! {
             request = commands.recv() => {
                 let Some(request) = request else { return };
@@ -211,9 +210,7 @@ async fn run_demo(mut commands: mpsc::Receiver<Request>, events: &Outbox) {
         version: opensoni_proto::ProtocolVersion::V2,
         connected: true,
     };
-    if !events.send(Event::Connecting(info.clone())) {
-        return;
-    }
+    events.send(Event::Connecting(info.clone()));
     // The emulator stops when its handle is dropped, so keep it until the end.
     let result = match fake::spawn_emulator(fake::XM5_FIXTURE) {
         Ok((link, _emulator)) => {
@@ -261,16 +258,12 @@ async fn drive<T: opensoni_transport::Transport>(
             return Err("Headphones disconnected".into());
         }
         if last_status.as_ref() != Some(&status) {
-            if !events.send(Event::Connected(info.clone(), Box::new(status.clone()))) {
-                return Ok(());
-            }
+            events.send(Event::Connected(info.clone(), Box::new(status.clone())));
             last_status = Some(status);
         }
         // Reported after the new state, so whoever asked sees the change.
-        if let Some((result, reply)) = finished.take()
-            && !events.finish(result, reply)
-        {
-            return Ok(());
+        if let Some((result, reply)) = finished.take() {
+            events.finish(result, reply);
         }
         tokio::select! {
             request = commands.recv() => {
@@ -321,5 +314,45 @@ async fn run_command<T: opensoni_transport::Transport>(
         Command::NoiseButton(button) => device.set_noise_button(button).await,
         Command::General(slot, enabled) => device.set_general(slot, enabled).await,
         Command::VoiceGuidance(enabled) => device.set_voice_guidance(enabled).await,
+        Command::Automation(ask) => opensoni_desktop::headphones::run(device, ask).await,
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use opensoni_desktop::headphones::Ask;
+    use opensoni_desktop::profiles::Change;
+
+    use super::*;
+
+    /// Quitting closes the window first, and only then puts the headphones back.
+    #[test]
+    fn automation_still_reaches_the_headphones_after_the_panel_is_gone() {
+        const SPEECH: u8 = 0x17;
+        let (commands, requests) = mpsc::channel(4);
+        let (events, panel) = mpsc::unbounded_channel();
+        let (status, current) = watch::channel(Status::searching(""));
+        drop(panel);
+        let ask = async move {
+            let (reply, answer) = oneshot::channel();
+            let request = Request {
+                address: Some("AA:BB:CC:DD:EE:FF".into()),
+                command: Command::Automation(Ask::Change(Change::EqPreset(SPEECH))),
+                reply: Some(reply),
+            };
+            let _ = commands.send(request).await;
+            answer.await
+        };
+        let answer = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let outbox = Outbox { events, status };
+                tokio::join!(run_demo(requests, &outbox), ask).1
+            });
+        assert_eq!(answer, Ok(Ok(Outcome::Confirmed)));
+        let device = current.borrow().device.clone().unwrap();
+        assert_eq!(device.equalizer.unwrap().preset.id, SPEECH);
     }
 }

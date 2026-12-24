@@ -314,7 +314,24 @@ impl<T: Transport> Device<T> {
         Ok(self.initialize().await?.settings.remove(&setting))
     }
 
+    /// Switches the noise mode. The ambient level the headphones store stays as it
+    /// is, unless `mode` brings its own.
     pub async fn set_noise_mode(&self, mode: NoiseMode) -> Result<(), CoreError> {
+        self.write_noise(mode, None).await
+    }
+
+    /// Puts back a noise state read earlier, including the ambient level stored
+    /// while another mode is on. v1 headphones only take the mode.
+    pub async fn restore_noise(&self, state: NoiseStatus) -> Result<(), CoreError> {
+        self.write_noise(state.mode, Some(state)).await
+    }
+
+    /// Writes `mode` with the `stored` ambient settings, or the current ones.
+    async fn write_noise(
+        &self,
+        mode: NoiseMode,
+        stored: Option<NoiseStatus>,
+    ) -> Result<(), CoreError> {
         let mut exchange = self.exchanges.lock().await;
         // The v1 demo and existing users can still construct an ACK-only session.
         if self.version == ProtocolVersion::V1 && self.state.borrow().protocol.is_none() {
@@ -338,13 +355,14 @@ impl<T: Transport> Device<T> {
             return Err(command::CommandError::AmbientLevelOutOfRange(level).into());
         }
         let current = current.noise.ok_or(CoreError::NoResponse(Query::Noise))?;
-        if current.mode == mode {
+        let stored = stored.unwrap_or(current);
+        if current == (NoiseStatus { mode, ..stored }) {
             return Ok(());
         }
 
         let payload = match self.version {
             ProtocolVersion::V1 => command::v1::set_noise_mode(mode)?,
-            ProtocolVersion::V2 => command::v2::set_noise_mode(mode, current)?,
+            ProtocolVersion::V2 => command::v2::set_noise_mode(mode, stored)?,
         };
         let request = Query::Noise
             .request(self.version)

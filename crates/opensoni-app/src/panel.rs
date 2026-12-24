@@ -42,6 +42,8 @@ pub struct Panel {
     pub(crate) finish: crate::picture::Finish,
     /// Width the current layout gives a section page, set while rendering.
     pub(crate) page_width: f32,
+    #[cfg(target_os = "linux")]
+    pub(crate) automation: crate::automation::AutomationUi,
 }
 
 #[cfg(target_os = "linux")]
@@ -102,6 +104,8 @@ impl Panel {
             title: String::new(),
             finish: crate::picture::Finish::saved(),
             page_width: 720.0,
+            #[cfg(target_os = "linux")]
+            automation: Default::default(),
         }
     }
 

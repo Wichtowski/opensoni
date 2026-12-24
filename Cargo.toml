@@ -6,6 +6,7 @@ members = [
     "crates/opensoni-core",
     "crates/opensoni-audio",
     "crates/opensoni-ipc",
+    "crates/opensoni-desktop",
     "crates/opensoni-cli",
     "crates/opensoni-app",
 ]
@@ -17,6 +18,7 @@ default-members = [
     "crates/opensoni-core",
     "crates/opensoni-audio",
     "crates/opensoni-ipc",
+    "crates/opensoni-desktop",
     "crates/opensoni-cli",
 ]
 
@@ -32,6 +34,7 @@ opensoni-transport = { path = "crates/opensoni-transport", default-features = fa
 opensoni-core = { path = "crates/opensoni-core" }
 opensoni-audio = { path = "crates/opensoni-audio" }
 opensoni-ipc = { path = "crates/opensoni-ipc" }
+opensoni-desktop = { path = "crates/opensoni-desktop" }
 
 anyhow = "1"
 thiserror = "2"
