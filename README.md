@@ -104,6 +104,7 @@ tools/render/          Blender script for the headphone pictures (WH-1000XM5, WH
 docs/
   SETUP.md             toolchain and system packages
   PROTOCOL.md          what we know about the wire protocol, and where it comes from
+  HARDWARE_CHECKS.md   steps for trying everything with a real WH-1000XM5
 ```
 
 Only `opensoni-transport` connects to the headphones, and only `opensoni-app` touches GPUI. `opensoni-desktop` gets the headphones' media keys from BlueZ.

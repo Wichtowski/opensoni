@@ -81,7 +81,7 @@ Out of scope: speech recognition and assistants inside OpenSoni (a separate app 
 
 ## Known gaps
 
-These need the headphones:
+These need the headphones. [The checklist](HARDWARE_CHECKS.md) has the steps, also for everything from the earlier phases:
 
 - What an XM5 sends when it's taken off, when Speak-to-Chat hears you and when the Quick Access button is pressed. The [recording steps](#gesture-actions) cover all three.
 - Sound pressure. Turn the listening log on, play something for two minutes and look for `sound_pressure` in `opensoni status --json`. It should follow the volume.

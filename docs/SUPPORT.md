@@ -4,7 +4,7 @@ Status for each model and feature:
 
 - **implemented**: code exists, unit tests pass against byte fixtures.
 - **tested on fake**: a core test exercises it against the fake device or the fixture-backed emulator.
-- **verified on hardware**: the maintainer tested it on real headphones. Only the maintainer sets this.
+- **verified on hardware**: the maintainer tested it on real headphones, for example with [the checklist](HARDWARE_CHECKS.md). Only the maintainer sets this.
 - **read-only**: OpenSoni reads and shows the value (`opensoni info`), but can't change it yet.
 - **—**: not supported by the model, or not implemented for its protocol variant.
 
