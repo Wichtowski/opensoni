@@ -65,7 +65,7 @@ Some features use tools that come with PipeWire. Many desktops have them already
 
 BlueZ gives the headphones' media keys to the program that asks first. If gestures don't arrive, that may be `mpris-proxy`. The Automation page says so when it's running, and `systemctl --user disable --now mpris-proxy` stops it if it runs as a service.
 
-The Automation page saves its settings in `~/.config/opensoni/automation.json`. The app reads that file when it starts and replaces it when you change something on the page, so quit the app before you edit it.
+The Automation page saves its settings in `~/.config/opensoni/automation.json`. The app reads that file when it starts and replaces it when you change something on the page, so quit the app before you edit it. Apps go by their ID in there, such as `org.mozilla.firefox`, not by the name on the page.
 
 ## Capturing traffic from the official app
 

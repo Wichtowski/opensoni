@@ -167,8 +167,9 @@ impl Panel {
 
     /// The profile that is changing the headphones right now, in words.
     pub(crate) fn active_profile(&self) -> Option<String> {
-        match self.automation.view.active.as_ref()? {
-            Active::App(app) => Some(format!("The profile for {app} is on.")),
+        let view = &self.automation.view;
+        match view.active.as_ref()? {
+            Active::App(app) => Some(format!("The profile for {} is on.", view.app_name(app))),
             Active::Call => Some("The call profile is on.".into()),
         }
     }
@@ -208,6 +209,13 @@ impl Panel {
         }
         for (index, profile) in profiles.apps.iter().enumerate() {
             let active = ui.view.active == Some(Active::App(profile.app.clone()));
+            let name = ui.view.app_name(&profile.app);
+            let subtitle = if active {
+                Some("On now".into())
+            } else {
+                // The settings file has only the ID.
+                (name != profile.app).then(|| profile.app.clone().into())
+            };
             let app = profile.app.clone();
             let remove = theme::pill("remove", "Remove", false, true).on_click(cx.listener(
                 move |panel, _, _, cx| {
@@ -223,11 +231,7 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(theme::row(
-                        profile.app.clone(),
-                        active.then(|| "On now".into()),
-                        remove,
-                    ))
+                    .child(theme::row(name.to_owned(), subtitle, remove))
                     .children(self.profile_settings(Profile::App(index), profile.settings, cx))
                     .children(self.app_gestures(index, &profile.gestures, cx))
                     .into_any_element(),
@@ -311,21 +315,17 @@ impl Panel {
         for (index, app) in new.enumerate() {
             explanation = "The apps you used last";
             let picked = app.clone();
-            pills = pills.child(
-                theme::pill(("add-app", index), app.clone(), false, true).on_click(cx.listener(
-                    move |panel, _, _, cx| {
-                        let profile = AppProfile {
-                            app: picked.clone(),
-                            settings: Settings::default(),
-                            gestures: Default::default(),
-                        };
-                        panel.configure_automation(
-                            |config| config.app_profiles.apps.push(profile),
-                            cx,
-                        );
-                    },
-                )),
-            );
+            let name = ui.view.app_name(app).to_owned();
+            pills = pills.child(theme::pill(("add-app", index), name, false, true).on_click(
+                cx.listener(move |panel, _, _, cx| {
+                    let profile = AppProfile {
+                        app: picked.clone(),
+                        settings: Settings::default(),
+                        gestures: Default::default(),
+                    };
+                    panel.configure_automation(|config| config.app_profiles.apps.push(profile), cx);
+                }),
+            ));
         }
         theme::stacked("Add an app", Some(explanation.into()), pills).into_any_element()
     }

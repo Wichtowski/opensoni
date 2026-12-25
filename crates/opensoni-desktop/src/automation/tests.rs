@@ -54,6 +54,7 @@ impl Bench {
             config: config_updates,
             focus: focus_events,
             sound: sound_changes,
+            app_name,
             quit: quitting,
             restore_file: Some(restore_file.clone()),
         };
@@ -180,6 +181,39 @@ async fn a_call_gets_noise_cancelling_and_a_voice_equaliser() {
     wait(5.0).await;
     assert_eq!(bench.sound(), ORIGINAL);
     assert_eq!(bench.view.borrow().recording, [""; 0]);
+}
+
+thread_local! {
+    /// The apps whose names were looked up in this test.
+    static LOOKED_UP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Stands in for this computer's desktop entries.
+fn app_name(app: &str) -> Option<String> {
+    LOOKED_UP.with_borrow_mut(|apps| apps.push(app.into()));
+    match app {
+        MEETING => Some("Zoom".into()),
+        "firefox" => Some("Firefox".into()),
+        _ => None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn apps_come_with_their_names() {
+    let bench = Bench::new("names", XM5_FIXTURE, meeting_profile()).await;
+    wait(1.0).await;
+    // The page lists apps with a profile before they ever get the focus.
+    assert_eq!(bench.view.borrow().app_name(MEETING), "Zoom");
+
+    for app in ["firefox", "nameless", MEETING, "firefox"] {
+        bench.focus(app);
+        wait(2.0).await;
+    }
+    let view = bench.view.borrow().clone();
+    assert_eq!(view.app_name("firefox"), "Firefox");
+    assert_eq!(view.app_name("nameless"), "nameless");
+    // Each only once, since it can take reading every desktop entry there is.
+    assert_eq!(LOOKED_UP.take(), [MEETING, "firefox", "nameless"]);
 }
 
 /// What a meeting app's profile makes of the gestures matters most during a call.
