@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 mod actions;
+mod apps;
 pub mod automation;
 mod bluez;
 mod bus;

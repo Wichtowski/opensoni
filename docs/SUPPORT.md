@@ -4,7 +4,7 @@ Status for each model and feature:
 
 - **implemented**: code exists, unit tests pass against byte fixtures.
 - **tested on fake**: a core test exercises it against the fake device or the fixture-backed emulator.
-- **verified on hardware**: the maintainer tested it on real headphones. Only the maintainer sets this.
+- **verified on hardware**: the maintainer tested it on real headphones, for example with [the checklist](HARDWARE_CHECKS.md). Only the maintainer sets this.
 - **read-only**: OpenSoni reads and shows the value (`opensoni info`), but can't change it yet.
 - **—**: not supported by the model, or not implemented for its protocol variant.
 
@@ -84,7 +84,7 @@ An XM5 advertises these, but none has been recorded from one yet. [Events and lo
 | Battery in the window title | tested on fake (demo app) |
 | Low battery notification at 10, 20 or 30% (once per drop, rearms after charging or +5%) | implemented; logic tested |
 | Global shortcuts (XDG portal): cycle, each noise mode, next EQ preset, Speak-to-Chat | implemented |
-| App profiles: noise mode and EQ preset while an app's window has the focus, put back afterwards. X11, KDE Plasma and wlroots compositors; unavailable elsewhere, such as on GNOME under Wayland | tested on fake (demo app); the focus also on real sway and KWin 6 |
+| App profiles: noise mode and EQ preset while an app's window has the focus, put back afterwards. X11, KDE Plasma and wlroots compositors; unavailable elsewhere, such as on GNOME under Wayland | tested on fake (demo app); the focus also on real sway and Plasma 6 |
 | Call profile: the same while an app records from a microphone (PipeWire) | tested on fake (demo app) |
 | Gestures: play/pause, next and previous, once or twice, switch the noise mode, mute the microphone or run a command, for every app or a single one | tested on fake (demo app, made-up BlueZ) |
 | Pause when taken off, on the desktop: pauses the media players that play (MPRIS) and starts them again | tested on fake (demo app) |

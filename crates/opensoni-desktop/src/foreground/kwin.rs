@@ -222,6 +222,121 @@ mod tests {
             .unwrap()
     }
 
+    /// Runs the script the way KWin would, gives one window after another the
+    /// focus and returns the apps it reports. `windows` is JavaScript that
+    /// returns them. `None` when Node.js isn't installed.
+    fn reported(windows: &str) -> Option<Vec<String>> {
+        let script = serde_json::to_string(SCRIPT).unwrap();
+        let program = format!(
+            r#"
+            const vm = require("vm");
+            function run(activated, active) {{
+                const apps = [];
+                const timers = new Set();
+                let tell;
+                const workspace = {{
+                    [active]: null,
+                    [activated]: {{ connect: (listener) => (tell = listener) }},
+                }};
+                class QTimer {{
+                    timeout = {{ connect: (listener) => (this.work = listener) }};
+                    start() {{
+                        if (!this.singleShot || this.interval !== 0) throw "a timer that goes on";
+                        timers.add(this);
+                    }}
+                }}
+                function focus(window) {{
+                    // Up to some Plasma 6 version, no window has the focus on the way.
+                    for (const step of [null, window]) {{
+                        workspace[active] = step;
+                        tell(step);
+                    }}
+                    for (const timer of timers) {{
+                        timers.delete(timer);
+                        timer.work();
+                    }}
+                }}
+                const windows = (() => {{ {windows} }})();
+                const start = () => {{ apps.length = 0; windows.forEach(focus); }};
+                const callDBus = (...call) => apps.push(call.at(-1));
+                const kwin = vm.createContext({{ workspace, QTimer, callDBus, start }});
+                vm.runInContext({script} + ";start()", kwin, {{ timeout: 5000 }});
+                return apps;
+            }}
+            const plasma6 = run("windowActivated", "activeWindow");
+            const plasma5 = run("clientActivated", "activeClient");
+            console.log(JSON.stringify([plasma6, plasma5]));
+            "#
+        );
+        let node = std::process::Command::new("node")
+            .args(["-e", &program])
+            .output();
+        let Ok(output) = node else {
+            eprintln!("skipped: Node.js isn't installed");
+            return None;
+        };
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+        let [plasma6, plasma5]: [Vec<String>; 2] = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(plasma6, plasma5);
+        Some(plasma6)
+    }
+
+    /// A file picker is another program's window. And on Wayland, KWin calls
+    /// every dialog a normal window.
+    #[test]
+    fn a_dialog_counts_as_the_app_it_was_opened_from() {
+        let Some(apps) = reported(
+            r#"
+            const portal = "org.freedesktop.impl.portal.desktop.kde";
+            const app = { normalWindow: true, desktopFileName: "org.gimp.GIMP" };
+            const picker = { normalWindow: true, desktopFileName: portal, transientFor: app };
+            const question = { dialog: true, desktopFileName: portal, transientFor: picker };
+            return [app, picker, question];
+            "#,
+        ) else {
+            return;
+        };
+        assert_eq!(apps, ["org.gimp.GIMP"; 3]);
+    }
+
+    /// The script runs inside the compositor, so a loop would freeze the desktop.
+    /// Two programs can make their windows belong to each other.
+    #[test]
+    fn windows_that_belong_to_each_other_dont_freeze_kwin() {
+        let Some(apps) = reported(
+            r#"
+            const one = { normalWindow: true, desktopFileName: "one" };
+            const other = { normalWindow: true, desktopFileName: "other", transientFor: one };
+            one.transientFor = other;
+            return [one, other];
+            "#,
+        ) else {
+            return;
+        };
+        assert_eq!(apps.len(), 2);
+    }
+
+    #[test]
+    fn a_panel_or_menu_leaves_the_app_in_front() {
+        let Some(apps) = reported(
+            r#"
+            const shell = "org.kde.plasmashell";
+            const app = { normalWindow: true, desktopFileName: "", resourceClass: "kate" };
+            const panel = { dock: true, desktopFileName: shell };
+            const menu = { appletPopup: true, desktopFileName: shell };
+            // KRunner's window is a normal one that Alt+Tab leaves out.
+            const search = { normalWindow: true, skipSwitcher: true, resourceClass: "krunner" };
+            const desktop = { desktopWindow: true, desktopFileName: shell };
+            return [app, panel, menu, search, desktop, app, null];
+            "#,
+        ) else {
+            return;
+        };
+        // The bare desktop is no app either, but it does end a profile.
+        assert_eq!(apps, ["kate", "", "kate", ""]);
+    }
+
     #[tokio::test]
     async fn only_kwin_reports_and_the_script_goes_away_afterwards() {
         let Some(bus) = PrivateBus::start("kwin") else {

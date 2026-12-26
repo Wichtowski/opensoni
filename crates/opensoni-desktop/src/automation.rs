@@ -14,7 +14,7 @@ use crate::headphones::Headphones;
 use crate::listening::{self, Diary, Log};
 use crate::pipewire::{self, Sound};
 use crate::profiles::{Active, Change, Engine, Restore};
-use crate::{gestures, media, store, wear};
+use crate::{apps, gestures, media, store, wear};
 
 /// How many recently focused apps to offer for a new profile.
 const RECENT_APPS: usize = 8;
@@ -33,6 +33,8 @@ pub struct View {
     pub active: Option<Active>,
     /// Apps that had the focus lately, newest first, to pick a profile's app from.
     pub recent_apps: Vec<String>,
+    /// What to call the apps, by ID.
+    app_names: BTreeMap<String, String>,
     /// The last thing that went wrong with a profile.
     pub profile_problem: Option<String>,
     /// Why nobody knows which app has the focus, so app profiles can't work.
@@ -55,6 +57,13 @@ pub struct View {
     pub listening: Log,
     /// Why the listening log isn't saved.
     pub listening_problem: Option<String>,
+}
+
+impl View {
+    /// What to call an app: its name, or else its ID.
+    pub fn app_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.app_names.get(id).map_or(id, String::as_str)
+    }
 }
 
 /// What the app hands over to start automation.
@@ -160,6 +169,7 @@ async fn run(
             config: config.clone(),
             focus: focus_changes,
             sound: sound_changes,
+            app_name: apps::name,
             quit,
             restore_file: setup.restore_file,
         },
@@ -297,6 +307,8 @@ pub struct ProfileInputs {
     /// The app whose window has the focus, after every change.
     pub focus: mpsc::UnboundedReceiver<Option<String>>,
     pub sound: watch::Receiver<Option<Sound>>,
+    /// Finds out what the app with an ID is called.
+    pub app_name: fn(&str) -> Option<String>,
     /// Turns `true` when the app is about to quit.
     pub quit: watch::Receiver<bool>,
     /// Where to note what still has to be put back.
@@ -310,6 +322,7 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
         mut config,
         mut focus,
         mut sound,
+        app_name,
         mut quit,
         restore_file,
     } = inputs;
@@ -337,6 +350,7 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
 
     let mut active = None;
     let mut problems = BTreeMap::new();
+    let mut names = BTreeMap::new();
     let mut quitting = false;
     loop {
         engine.status(&headphones.status.borrow_and_update());
@@ -368,9 +382,18 @@ pub async fn run_profiles(inputs: ProfileInputs, own_window: &str, view: watch::
         }
         let foreground = engine.foreground().map(str::to_owned);
         let recorders = recording(&sound.borrow());
+        let profiles = config.borrow().app_profiles.apps.clone();
+        let apps = profiles.into_iter().map(|profile| profile.app);
+        for app in apps.chain(foreground.clone()) {
+            // Only once, since it can take reading every desktop entry there is.
+            names
+                .entry(app)
+                .or_insert_with_key(|app| app_name(app).unwrap_or_else(|| app.clone()));
+        }
         view.send_if_modified(|view| {
             let before = view.clone();
             view.active = active.clone();
+            view.app_names.clone_from(&names);
             view.recording = recorders;
             view.profile_problem = problems
                 .iter()
