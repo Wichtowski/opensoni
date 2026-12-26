@@ -1,0 +1,11 @@
+# Temporary: shows whether GitHub starts any workflow in this repository.
+name: CI check
+on:
+  push:
+    branches: [ci-check]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "GitHub Actions works"
