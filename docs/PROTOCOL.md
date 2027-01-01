@@ -125,7 +125,7 @@ Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesCl
 
 ## Events and logs (v2, Phase 4)
 
-Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesClient. What was seen on the wire comes from its [pull request 63](https://github.com/mos9527/SonyHeadphonesClient/pull/63) by phedoreanu, on a WH-1000XM6 with firmware 27.02. TODO(protocol): the XM5 advertises everything here, but none of it has been recorded from one yet. `opensoni frames --logs` prints the messages as they come in.
+Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesClient. What was seen on the wire comes from its [pull request 63](https://github.com/mos9527/SonyHeadphonesClient/pull/63) by phedoreanu, on a WH-1000XM6 with firmware 27.02. The XM5 advertises everything here. From one with firmware 2.5.1, the action log and a sound pressure reply without a level have been recorded, see below. TODO(protocol): record the rest. `opensoni frames --logs` prints the messages as they come in.
 
 | What | Table | Message | Body | Support function |
 | --- | --- | --- | --- | --- |
@@ -133,10 +133,12 @@ Layouts from `ProtocolV2T1.hpp` / `ProtocolV2T2.hpp` in mos9527/SonyHeadphonesCl
 | Operation log entry | T1 | NTFY `C9 01` | key and value, count, then a key and value per detail; all of them length-prefixed strings | `C2` |
 | Action log message | T1 | NTFY `C9 00` | 16-bit big-endian length, then text in JSON | `C1` |
 | Speak-to-Chat hears you | T1 | NTFY `F5 0C on effect` | effect `01` started, `00` ended | `FC` |
-| Sound pressure | T2 | GET `5A id` → RET `5B id level cause` | dB, or `FF` for no reading; cause `00` not playing, `01` in a call, `02` taken off | `50`–`53` for id `00`–`03` |
+| Sound pressure | T2 | GET `5A id` → RET `5B id level cause` | dB, or `FF` (XM5: `00`) for no reading; cause `00` not playing, `01` in a call, `02` taken off | `50`–`53` for id `00`–`03` |
 
 - The XM6 logs `unitRemove` when it's taken off and `unitWear` when it's put back on, with an empty value and no details. It repeats old entries right after connecting, so OpenSoni ignores the first three seconds. Other keys don't change anything.
-- OpenSoni turns the operation log on when "Pause when taken off" or the listening log needs it, and leaves it on until the headphones disconnect. Only `opensoni frames --logs` turns on the action log. No source says what it contains.
+- OpenSoni turns the operation log on when "Pause when taken off" or the listening log needs it, and leaves it on until the headphones disconnect. Only `opensoni frames --logs` turns on the action log. An XM5 sends it once after connecting: usage counters in JSON, such as `{"v":"M9","logs":[{"key":"AutoPause","val":"58"}]}`.
+- In an 87-second recording with both logs on, an XM5 sent no operation log entry, although the media players paused and started again. Nobody noted when it was taken off, so TODO(protocol): confirm that it doesn't report that.
+- While a player was playing, an XM5 answered every `5A 00` with `5B 00 00 03`. Cause `03` isn't in the reference, and OpenSoni takes level `00` as no reading. TODO(protocol): find out whether an XM5 ever gives a level.
 - T2 `F2 00` → `F3 00 status` also tells whether the headphones are worn. The XM6 answers it without advertising it. OpenSoni only asks for what headphones advertise, so it doesn't use this.
 - With a second device connected (multipoint), the XM6's own pause only reaches that device.
 
@@ -155,6 +157,7 @@ TODO(protocol): no source documents a message for a press. [Phase 4](PHASE_4.md#
 | `crates/opensoni-audio/fixtures/pactl-17-wh1000xm5-cards.json` | `pactl --format=json list cards` (pactl 17.0, PipeWire) with a WH-1000XM5 connected, trimmed to the Bluetooth card; the address is replaced by `AA:BB:CC:DD:EE:FF`. |
 | WF-1000XM5 6.1.0 earbud and case battery (`opensoni-core` tests) | mos9527/SonyHeadphonesClient test captures `POWER_RET_STATUS`, packets 000131 and 000135. |
 | WF-1000XM5 6.1.0 sound pressure (`profile.rs` tests) | mos9527/SonyHeadphonesClient test capture `SAFE_LISTENING_RET_EXTENDED_PARAM`, packet 000138: no reading, not playing. |
+| WH-1000XM5 2.5.1 sound pressure (`profile.rs` tests) | Recorded by OpenSoni while a player was playing: level `00`, cause `03`. |
 | WH-1000XM6 27.02 `unitRemove` log entry (`events.rs` tests) | The bytes quoted in mos9527/SonyHeadphonesClient pull request 63. |
 
 Frames nobody has captured yet are built by hand in the field order of the reference, and their tests say "synthetic".

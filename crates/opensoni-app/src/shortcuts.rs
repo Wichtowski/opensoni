@@ -251,20 +251,7 @@ fn install_desktop_entry() -> io::Result<()> {
     if path.is_file() {
         return Ok(());
     }
-    let exe = std::env::current_exe()?;
-    let exe = exe
-        .to_str()
-        .filter(|path| !path.chars().any(char::is_control))
-        .ok_or_else(|| {
-            io::Error::other("OpenSoni's executable path cannot be used in a desktop entry")
-        })?;
-    // Exec arguments are unescaped once as desktop-entry strings, then parsed as command arguments.
-    let exe = exe
-        .replace('\\', r"\\\\")
-        .replace('"', r#"\\""#)
-        .replace('`', r"\\`")
-        .replace('$', r"\\$")
-        .replace('%', "%%");
+    let exec = crate::autostart::exec()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -275,7 +262,7 @@ fn install_desktop_entry() -> io::Result<()> {
     {
         Ok(mut entry) => writeln!(
             entry,
-            "[Desktop Entry]\nType=Application\nName=OpenSoni\nIcon=audio-headphones\nNoDisplay=true\nExec=\"{exe}\""
+            "[Desktop Entry]\nType=Application\nName=OpenSoni\nIcon=audio-headphones\nNoDisplay=true\nExec={exec}"
         ),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),

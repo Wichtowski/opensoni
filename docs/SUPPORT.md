@@ -61,13 +61,13 @@ The UI and CLI show a control only when the connected headphones list the matchi
 
 ## Phase 4: events
 
-An XM5 advertises these, but none has been recorded from one yet. [Events and logs](PROTOCOL.md#events-and-logs-v2-phase-4) says where the messages come from.
+An XM5 advertises these, but none has been seen working on one yet. [Events and logs](PROTOCOL.md#events-and-logs-v2-phase-4) says where the messages come from.
 
 | Feature | WH-1000XM5 (v2) | WH-1000XM3 (v1) |
 | --- | --- | --- |
 | Speak-to-Chat hears you | tested on fake | — |
 | Taken off and put back on (operation log) | tested on fake | — |
-| Sound pressure | tested on fake | — |
+| Sound pressure | tested on fake (an XM5 answered, but without a level) | — |
 | Quick Access button for actions of your own | — (TODO(protocol)) | — |
 
 ## Desktop
@@ -77,6 +77,7 @@ An XM5 advertises these, but none has been recorded from one yet. [Events and lo
 | Tray icon: white headphones with the battery percentage over the pads, coloured green to red in 4% steps (StatusNotifierItem hosts) | implemented |
 | Tray tooltip with model, battery and noise mode | tested on fake (by hand) |
 | Tray menu (noise modes, open, quit), also with the window closed | tested on fake (by hand) |
+| Start at login (XDG autostart entry), in the tray without a window if the app stays there; waits for a tray that is still starting | tested on fake (demo app) |
 | One app per session: launching it again shows the running app's window | tested on fake |
 | Socket API at `$XDG_RUNTIME_DIR/opensoni/app.sock`: versioned JSON lines, owner-only directory and socket, peer UID check, 64 KiB messages, old `show` line still accepted | tested on fake |
 | CLI goes through the running app (every subcommand except `frames`, which needs the raw link) | tested on fake (demo app) |

@@ -338,8 +338,9 @@ impl Query {
             Self::Setting(setting) => Report::Setting(v2::setting_report(setting, body)?),
             Self::SoundPressure(_) => {
                 // `levelPerPeriod`, then why there is none: not playing, in a call or detached.
+                // A WH-1000XM5 says 0 with an unknown cause instead of FF.
                 let [level, _cause] = *body else { return None };
-                Report::SoundPressure((level != 0xFF).then_some(level))
+                Report::SoundPressure((!matches!(level, 0x00 | 0xFF)).then_some(level))
             }
         })
     }
@@ -582,6 +583,14 @@ mod tests {
         let silent = Frame::new(DataType::DataMdrNo2, 0, vec![0x5B, 0x03, 0xFF, 0x00]);
         assert_eq!(
             query.decode(version, &silent),
+            Some(Report::SoundPressure(None))
+        );
+        // WH-1000XM5 2.5.1, recorded while a player was playing: level 0 with a cause
+        // the reference doesn't list. That's no reading either, rather than 0 dB.
+        let hbs_1 = Query::SoundPressure(0);
+        let unknown = Frame::new(DataType::DataMdrNo2, 0, vec![0x5B, 0x00, 0x00, 0x03]);
+        assert_eq!(
+            hbs_1.decode(version, &unknown),
             Some(Report::SoundPressure(None))
         );
         // Synthetic level in the field order of SafeListeningRetExtendedParam.
