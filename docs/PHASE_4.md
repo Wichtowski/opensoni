@@ -35,8 +35,8 @@ Phase 4 is about desktop integration rather than new headset commands. Everythin
 | Call profile | tested on fake (demo app and a private PipeWire) | Microphone use comes from `pw-dump --monitor`; level meters, recordings of the output and PipeWire's own filters don't count. Starts with noise cancelling and the Speech preset. |
 | Gesture actions | media keys tested on fake (demo app, a made-up BlueZ and media players) | "Gestures" on the Automation page, for every app or a single one; see [Gesture actions](#gesture-actions). Not yet tried with a real BlueZ. Quick Access as a button is a TODO(protocol) that needs the headphones; the recording steps are there, and `opensoni frames --logs` is tested on fake. |
 | Speak-to-Chat event | tested on fake | `speak_to_chat.active` in `status --json --watch` and the socket API. The message (T1 `F5 0C`) comes from the reference; TODO(protocol): record it from an XM5. |
-| Wear-based media control | tested on fake (demo app and made-up media players) | "Pause when taken off" on the Automation page. Uses the operation log the XM5 advertises (T1 `C2`). Its wear entries were only seen on an XM6 so far; TODO(protocol): record them from an XM5. Music on the speakers plays on where PipeWire can tell. |
-| Listening log | tested on fake (demo app and a private PipeWire) | "Listening log" on the Automation page. One entry per day in `~/.local/share/opensoni/listening.json`, readable only by the user. Time counts while an app plays to the headphones, unless they reported being taken off. Loudness is read once a minute if the headphones advertise it (T2 `5A`). The XM5 does, but TODO(protocol): record its answer. |
+| Wear-based media control | tested on fake (demo app and made-up media players) | "Pause when taken off" on the Automation page. Uses the operation log the XM5 advertises (T1 `C2`). Its wear entries were only seen on an XM6 so far; an 87-second recording from an XM5 has none. TODO(protocol): confirm that with auto-pause off. Music on the speakers plays on where PipeWire can tell. |
+| Listening log | tested on fake (demo app and a private PipeWire) | "Listening log" on the Automation page. One entry per day in `~/.local/share/opensoni/listening.json`, readable only by the user. Time counts while an app plays to the headphones, unless they reported being taken off. Loudness is read once a minute if the headphones advertise it (T2 `5A`). The XM5 does, but has only answered without a level so far (`5B 00 00 03`). |
 
 ## Process model (decided)
 
@@ -84,7 +84,7 @@ Out of scope: speech recognition and assistants inside OpenSoni (a separate app 
 These need the headphones. [The checklist](HARDWARE_CHECKS.md) has the steps, also for everything from the earlier phases:
 
 - What an XM5 sends when it's taken off, when Speak-to-Chat hears you and when the Quick Access button is pressed. The [recording steps](#gesture-actions) cover all three.
-- Sound pressure. Turn the listening log on, play something for two minutes and look for `sound_pressure` in `opensoni status --json`. It should follow the volume.
+- Whether an XM5 ever gives a sound pressure. So far it only answered without a level. Turn the listening log on, play something for two minutes and look for `sound_pressure` in `opensoni status --json`.
 - Gestures with a real BlueZ. "Gestures" on the Automation page shows the last one that arrived.
 - The call profile during a real call. If the headphones switch their equaliser off meanwhile, OpenSoni only sets the noise mode.
 

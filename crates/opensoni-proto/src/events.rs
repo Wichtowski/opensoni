@@ -3,8 +3,9 @@
 //!
 //! Layouts come from mos9527/SonyHeadphonesClient
 //! (`libmdr/include/mdr/Generated/ProtocolV2T1.hpp`). The log keys were seen on
-//! a WH-1000XM6 by that project (pull request 63). TODO(protocol): what a
-//! WH-1000XM5 logs hasn't been recorded yet.
+//! a WH-1000XM6 by that project (pull request 63). A WH-1000XM5 (2.5.1) sent its
+//! action log, but no operation log entry so far. TODO(protocol): confirm that it
+//! sends none when it comes off.
 
 use crate::profile::string;
 use crate::{DataType, Frame};
@@ -19,7 +20,7 @@ const SMART_TALKING_MODE_TYPE2: u8 = 0x0C;
 /// (`LogInquiredType`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Log {
-    /// Messages in JSON, see [`action_log`]. No source says what about.
+    /// Messages in JSON, see [`action_log`]. On a WH-1000XM5, usage counters.
     Action,
     /// What happens to the headphones, see [`LogEntry`].
     Operation,

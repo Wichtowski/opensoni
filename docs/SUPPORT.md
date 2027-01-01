@@ -61,13 +61,13 @@ The UI and CLI show a control only when the connected headphones list the matchi
 
 ## Phase 4: events
 
-An XM5 advertises these, but none has been recorded from one yet. [Events and logs](PROTOCOL.md#events-and-logs-v2-phase-4) says where the messages come from.
+An XM5 advertises these, but none has been seen working on one yet. [Events and logs](PROTOCOL.md#events-and-logs-v2-phase-4) says where the messages come from.
 
 | Feature | WH-1000XM5 (v2) | WH-1000XM3 (v1) |
 | --- | --- | --- |
 | Speak-to-Chat hears you | tested on fake | — |
 | Taken off and put back on (operation log) | tested on fake | — |
-| Sound pressure | tested on fake | — |
+| Sound pressure | tested on fake (an XM5 answered, but without a level) | — |
 | Quick Access button for actions of your own | — (TODO(protocol)) | — |
 
 ## Desktop

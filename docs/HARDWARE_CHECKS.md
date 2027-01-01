@@ -72,13 +72,13 @@ Turn each of these on under Automation in the app, and off again before the next
 - [ ] **Call profile.** Join a call, or record something with any app. After about a second the headphones switch to noise cancelling and the Speech preset. About three seconds after the end, your own settings come back. If the headphones switch their equaliser off during a call, only the noise mode changes.
 - [ ] **Pause when taken off.** First turn off the setting of the same name under Behaviour, so that the headphones don't pause by themselves. Play music and take them off: it pauses. Put them back on: it goes on.
 - [ ] **Gestures.** Set "Next track twice" to "Switch noise mode". Two quick swipes to the next track switch the mode, a single one still skips the track, and the page names the last gesture.
-- [ ] **Listening log.** Play something for two minutes. "Today" shows the time, and how loud it was if the headphones tell. `os status --json | jq .device.sound_pressure` then follows the volume, up to a minute behind.
+- [ ] **Listening log.** Play something for two minutes. "Today" shows the time, and how loud it was if the headphones tell. `os status --json | jq .device.sound_pressure` then follows the volume, up to a minute behind. `null` means they gave no level, as an XM5 did so far.
 
 ## 5. What do the headphones report?
 
 This answers open questions about the protocol. Quit the app first, also from the tray, because `frames` needs the headphones to itself. Then follow [the recording steps](PHASE_4.md#gesture-actions) with `os frames --logs | tee captures/events.txt`. They cover all three:
 
-- [ ] **Taking them off.** A line marked `# operation log:` appears each time you take them off or put them back on.
+- [ ] **Taking them off.** First `os auto-pause off`, so that only OpenSoni could pause. A line marked `# operation log:` appears each time you take them off or put them back on.
 - [ ] **Speak-to-Chat.** `# Speak-to-Chat started` appears when it hears you, and `# Speak-to-Chat ended` afterwards.
 - [ ] **Quick Access button.** Some lines appear only after two or three presses.
 
