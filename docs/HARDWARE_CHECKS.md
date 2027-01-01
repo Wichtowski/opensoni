@@ -57,6 +57,7 @@ Start it with `target/debug/opensoni-app`.
 - [ ] The Behaviour page shows the picture, and clicking a callout switches that setting.
 - [ ] With the app running, `os noise nc` works and the window follows.
 - [ ] About → Keep running in system tray, then close the window: the tray icon stays and its menu switches the noise mode.
+- [ ] About → Start at login, then log out and in: the tray icon is there without a window, and the app connects to the headphones by itself.
 - [ ] About → Keyboard shortcuts → Set shortcut: your desktop's dialog lists six actions. Give one a key and try it.
 - [ ] About → Low battery warning: once the battery is at 30% or less, pick 30%. One notification appears, not several.
 - [ ] Turn the headphones off and on: the app reconnects by itself.

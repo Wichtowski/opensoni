@@ -1,6 +1,9 @@
 //! The window's state and its link to the device thread. What it looks like
 //! lives in [`crate::views`], picked by [`crate::layout::Layout`].
 
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+
 use gpui::{AnyElement, Context, ElementId, Task, Window, div, prelude::*, px, rgb};
 use opensoni_core::DeviceState;
 use opensoni_proto::ProtocolVersion;
@@ -13,7 +16,7 @@ use crate::layout::{Layout, Section};
 use crate::theme;
 #[cfg(target_os = "linux")]
 use crate::{
-    shortcuts,
+    autostart, shortcuts,
     tray::{self, NoiseChoice, Registration},
 };
 
@@ -32,6 +35,8 @@ pub struct Panel {
     _updates: Task<()>,
     #[cfg(target_os = "linux")]
     tray: TraySettings,
+    #[cfg(target_os = "linux")]
+    autostart: AutostartSettings,
     #[cfg(target_os = "linux")]
     shortcut: ShortcutSettings,
     #[cfg(target_os = "linux")]
@@ -53,6 +58,28 @@ struct TraySettings {
     task: Option<Task<()>>,
     starting: bool,
     error: Option<String>,
+}
+
+/// How often the app looks for a tray after login before it opens its window.
+#[cfg(target_os = "linux")]
+const TRAY_RETRIES: u32 = 20;
+#[cfg(target_os = "linux")]
+const TRAY_RETRY: Duration = Duration::from_secs(1);
+
+#[cfg(target_os = "linux")]
+struct AutostartSettings {
+    enabled: bool,
+    error: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+impl AutostartSettings {
+    fn saved() -> Self {
+        Self {
+            enabled: autostart::enabled(),
+            error: None,
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -98,6 +125,8 @@ impl Panel {
             #[cfg(target_os = "linux")]
             tray: TraySettings::default(),
             #[cfg(target_os = "linux")]
+            autostart: AutostartSettings::saved(),
+            #[cfg(target_os = "linux")]
             shortcut: ShortcutSettings::default(),
             #[cfg(target_os = "linux")]
             low_battery: crate::low_battery::Watcher::new(crate::low_battery::saved()),
@@ -123,13 +152,25 @@ impl Panel {
         }
     }
 
+    /// Puts the icon in the tray. When the app started hidden, it waits for a tray
+    /// that is still starting, and opens the window if none turns up.
     #[cfg(target_os = "linux")]
-    pub fn enable_tray(&mut self, cx: &mut Context<Self>) {
+    pub fn enable_tray(&mut self, hidden: bool, cx: &mut Context<Self>) {
         self.tray.starting = true;
         self.tray.error = None;
-        let registration = cx.background_spawn(async {
-            let tray = Registration::start()
-                .map_err(|error| format!("System tray unavailable: {error}"))?;
+        let executor = cx.background_executor().clone();
+        let registration = cx.background_spawn(async move {
+            let mut retries = if hidden { TRAY_RETRIES } else { 0 };
+            let tray = loop {
+                match Registration::start() {
+                    Ok(tray) => break tray,
+                    Err(_) if retries > 0 => {
+                        retries -= 1;
+                        executor.timer(TRAY_RETRY).await;
+                    }
+                    Err(error) => return Err(format!("System tray unavailable: {error}")),
+                }
+            };
             tray::save_preference(true)
                 .map_err(|error| format!("Could not save tray preference: {error}"))?;
             Ok::<_, String>(tray)
@@ -151,6 +192,15 @@ impl Panel {
                     }
                 }
             }) else {
+                if hidden {
+                    cx.update(|cx| {
+                        if let Some(panel) = panel.upgrade()
+                            && cx.windows().is_empty()
+                        {
+                            crate::show_panel(panel, cx).detach();
+                        }
+                    });
+                }
                 return;
             };
 
@@ -190,6 +240,19 @@ impl Panel {
     }
 
     #[cfg(target_os = "linux")]
+    fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        let enabled = !self.autostart.enabled;
+        match autostart::set(enabled) {
+            Ok(()) => self.autostart = AutostartSettings::saved(),
+            Err(error) => {
+                self.autostart.error =
+                    Some(format!("Could not change the autostart entry: {error}"))
+            }
+        }
+        cx.notify();
+    }
+
+    #[cfg(target_os = "linux")]
     fn toggle_tray(&mut self, cx: &mut Context<Self>) {
         if self.tray.starting {
             return;
@@ -203,7 +266,7 @@ impl Panel {
             }
             cx.notify();
         } else {
-            self.enable_tray(cx);
+            self.enable_tray(false, cx);
         }
     }
 
@@ -456,6 +519,7 @@ impl Panel {
         #[cfg(target_os = "linux")]
         {
             rows.push(self.tray_row(cx));
+            rows.push(self.autostart_row(cx));
             rows.push(self.shortcut_row(cx));
             rows.push(self.low_battery_row(cx));
         }
@@ -507,6 +571,24 @@ impl Panel {
         .id("stay-in-tray")
         .when(!self.tray.starting, |row| row.cursor_pointer())
         .on_click(cx.listener(|panel, _, _, cx| panel.toggle_tray(cx)))
+        .into_any_element()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn autostart_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let subtitle = match &self.autostart.error {
+            Some(error) => error.clone(),
+            None if self.stays_in_tray() => "Starts in the tray when you log in".to_owned(),
+            None => "Opens the window when you log in".to_owned(),
+        };
+        theme::row(
+            "Start at login",
+            Some(subtitle.into()),
+            theme::switch("autostart-switch", self.autostart.enabled, true),
+        )
+        .id("autostart")
+        .cursor_pointer()
+        .on_click(cx.listener(|panel, _, _, cx| panel.toggle_autostart(cx)))
         .into_any_element()
     }
 

@@ -5,6 +5,8 @@
 //! exits; the CLI sends its commands here instead of connecting itself. The
 //! protocol lives in [`opensoni_ipc`].
 
+use std::os::unix::net::UnixStream;
+
 use opensoni_ipc::Status;
 use opensoni_ipc::unix::{self, Claim, CommandRequest, Handles};
 use tokio::sync::{mpsc, watch};
@@ -32,6 +34,11 @@ pub fn claim() -> Option<Instance> {
             None
         }
     }
+}
+
+/// Whether another app is running, without asking it to show its window.
+pub fn running() -> bool {
+    unix::socket_path().is_some_and(|path| UnixStream::connect(path).is_ok())
 }
 
 /// Serves the socket. Returns the requests to show the window.

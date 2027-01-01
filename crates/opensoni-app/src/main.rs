@@ -6,6 +6,8 @@ mod api;
 mod assets;
 #[cfg(target_os = "linux")]
 mod automation;
+#[cfg(target_os = "linux")]
+mod autostart;
 mod behaviour;
 mod bluetooth;
 mod credits;
@@ -39,6 +41,18 @@ const APP_ID: &str = "io.github.opensoni";
 
 fn main() {
     #[cfg(target_os = "linux")]
+    let at_login = autostart::in_background();
+    // The desktop may also have brought the app back from the last session.
+    #[cfg(target_os = "linux")]
+    if at_login && api::running() {
+        return;
+    }
+    // Without the tray, there would be no way to reach the app.
+    #[cfg(target_os = "linux")]
+    let hidden = at_login && tray::preferred();
+    #[cfg(not(target_os = "linux"))]
+    let hidden = false;
+    #[cfg(target_os = "linux")]
     let listener = match api::claim() {
         Some(api::Instance::Other) => {
             println!("OpenSoni is already running; showing its window.");
@@ -63,7 +77,7 @@ fn main() {
     application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             theme::init(cx);
             let panel = cx.new(|cx| Panel::new(link, cx));
             #[cfg(target_os = "linux")]
@@ -72,7 +86,7 @@ fn main() {
                     panel.connect_automation(automation_page, cx)
                 });
                 if tray::preferred() {
-                    panel.update(cx, Panel::enable_tray);
+                    panel.update(cx, |panel, cx| panel.enable_tray(hidden, cx));
                 }
                 if shortcuts::previously_requested() {
                     panel.update(cx, |panel, cx| panel.start_shortcuts(false, cx));
@@ -112,7 +126,9 @@ fn main() {
             })
             .detach();
 
-            show_panel(panel, cx).detach();
+            if !hidden {
+                show_panel(panel, cx).detach();
+            }
         });
 
     #[cfg(target_os = "linux")]
